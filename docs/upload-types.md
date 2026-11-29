@@ -1,18 +1,12 @@
 # Upload Typing Contracts
 
-FogHTTP exposes public typing contracts for streaming request body providers and
-multipart `files=` uploads. These names let application code and wrappers type
-body providers without importing internal classes.
-
-Request and response metadata contracts are documented separately in
-[Public typing contracts](./typing.md).
-
-The runtime request API accepts streaming bodies through `content=` and
-multipart uploads through `files=`.
+Use `content=` for the entire upload body and `files=` for individual
+multipart parts. Use a factory when FogHTTP needs to send the body again.
+Who closes a provider depends on how you pass it.
 
 ## Public Types
 
-Import upload contracts from `foghttp.types`:
+Import upload contracts from `foghttp.types`.
 
 ```python
 from collections.abc import Iterator
@@ -33,8 +27,6 @@ stream: SyncByteStream = Chunks()
 factory: SyncByteStreamFactory = replayable_chunks
 ```
 
-Available contracts:
-
 | Type | Meaning |
 |---|---|
 | `BodyChunk` | A request body chunk: `bytes`, `bytearray`, or `memoryview`. |
@@ -54,64 +46,55 @@ Available contracts:
 
 ## Replayability
 
-Streaming and file-backed `content=` bodies are non-replayable by default.
-Direct file-like and direct stream parts passed through `files=` are also
-non-replayable. Method-preserving redirects fail closed instead of replaying a
-consumed provider. Buffered `bytes` and `str` bodies remain replayable, and
-bytes-like multipart file parts are replayable.
+A direct stream or binary file is a one-shot source. A redirect that would
+need to resend it fails. A [retry policy](./retries.md) skips the retry.
+Buffered content and bytes-like multipart parts can be sent again. For a
+streamed body, pass a zero-argument factory that returns an independent
+provider with the same bytes each time. A multipart request may combine
+factories with buffered parts, but mixing factories and direct one-shot parts
+raises an error.
 
-Factory-backed `content=` bodies and factory-backed multipart file parts are
-replayable because FogHTTP calls the factory for each send attempt. The factory
-must return a fresh, independent stream with the same bytes each time.
-
-Do not mix multipart file factories with direct non-replayable file or stream
-parts in the same request. FogHTTP rejects that shape because it would create a
-body where only some parts can be safely replayed.
-
-Do not model replayability as a public boolean. Redirects and the opt-in
-[retry policy](./retries.md) use provider/factory shape to decide whether a
-body can be safely replayed; auth refresh runs before each resulting transport attempt.
+A callable object that also acts as a binary file or byte stream is treated as
+a direct provider. A chunk must be `bytes`, `bytearray` or `memoryview`.
+Mutable chunks are snapshotted before waiting for capacity. See
+[Upload byte limits](./timeouts.md#upload-byte-limits) for native buffering.
 
 ## Ownership And Cleanup
 
-| Body source | Ownership and cleanup |
-|---|---|
-| Buffered `bytes` or `str` through `content=` | FogHTTP copies or retains the immutable value for the request. There is no provider to close. |
-| Mapping, repeated pairs, `bytes`, or `str` through `data=` | FogHTTP keeps an immutable `bytes` value as-is; `str`, mappings, and repeated pairs are encoded to buffered bytes while building the request. File-like objects, sync or async providers, and factories are unsupported: FogHTTP rejects them and leaves them caller-owned. When `data=` supplies multipart form fields alongside `files=`, those field values are also encoded eagerly. |
-| Direct file-like or streaming provider through `content=` | Ownership transfers when FogHTTP hands a validated request to the transport, before pool admission or provider iteration. FogHTTP calls `close()` or `aclose()` after use on success, timeout, cancellation, redirect rejection, transport error, and client close. Before transport handoff, the caller owns the provider. |
-| Zero-argument factory through `content=` | The factory remains caller-owned and is not closed. FogHTTP owns each returned provider and invokes its applicable cleanup method once after that request attempt. |
-| Buffered bytes-like part through `files=` | FogHTTP copies mutable bytes-like values before transport use. There is no external provider to close. |
-| Direct file-like or streaming part through `files=` | The provider remains caller-owned. FogHTTP consumes it but never calls `close()` or `aclose()`; the caller closes it after the request completes, including failure and cancellation paths. |
-| Zero-argument part factory through `files=` | The factory remains caller-owned and is not closed. FogHTTP owns each returned provider and invokes its applicable cleanup method once after that multipart attempt. |
+| How you pass a source | Who closes it |
+| --- | --- |
+| Direct stream or binary file as `content=` | FogHTTP takes ownership on transport handoff, before pool admission or iteration. It schedules cleanup on success, timeout, cancellation, errors and client shutdown. |
+| Direct stream or binary file as a multipart part in `files=` | The caller keeps ownership. Use a context manager or `finally` block to close it after the request. |
+| Factory through `content=` or `files=` | The caller owns the factory. FogHTTP owns each provider it returns, including a multipart product whose stream type could not be determined. |
+| Buffered `content=`, `data=` or bytes-like multipart parts | No external provider to close. Form fields are encoded when building the request. File-like objects and streaming providers are unsupported as `data=` and stay caller-owned. |
 
-The direct-provider difference is intentional. A `content=` provider represents
-the complete one-shot request body, so its lifetime is the request runtime's
-cleanup responsibility. A direct `files=` provider is an externally supplied
-multipart part, commonly managed by the caller's own context manager; closing it
-inside FogHTTP would unexpectedly take ownership of that external resource.
-Factories remove that ambiguity because every returned provider is a fresh
-request-attempt object created solely for FogHTTP to consume.
+An unsent prepared request, failed pre-transport validation, or an unentered
+stream context leaves a direct `content=` provider with the caller. This
+includes a direct async provider rejected by a sync client.
 
-FogHTTP-owned provider cleanup is best effort: FogHTTP invokes the applicable
-`close()` or `aclose()` method at most once and suppresses cleanup errors so they
-do not mask the request outcome. Waiting for `aclose()` is bounded so a broken
-cleanup implementation cannot indefinitely hold request completion or
-cancellation; the cleanup may continue in a dedicated daemon thread. An async
-client does not run a synchronous provider's `close()` on its event-loop thread.
-If a sync client must reject an async provider returned by a factory, `aclose()`
-runs on a dedicated thread under the same best-effort contract.
+FogHTTP invokes an owned provider's applicable `close()` or `aclose()` at
+most once. Normal cleanup exceptions are suppressed. Control exceptions such
+as `GeneratorExit` can propagate. Cancellation can interrupt the caller's
+wait. When cleanup also fails after a factory failure, the factory exception
+remains primary. Cleanup waits are bounded and work may continue afterward.
+Async clients run synchronous close callbacks off the event loop. If a sync
+client rejects an async product returned by a factory, a worker runs its
+async cleanup.
 
-Request construction, pre-transport validation, an unsent prepared request, and
-a stream context that was created but never entered have not handed the request
-to the transport. Their direct `content=` providers therefore remain
-caller-owned and must be closed by the caller. A sync client also rejects a
-direct async provider before transport handoff and does not call `aclose()` on
-it. If an object is both callable and a file-like, sync-stream, or async-stream
-provider, the direct provider capability takes precedence over factory
-classification; the ownership and replayability rules for a direct provider
-apply.
+### Cleanup Admission And Execution
 
-Providers should yield `bytes`, `bytearray`, or `memoryview` chunks. Mutable
-chunks are copied before they cross the Rust transport boundary. Text, paths,
-and arbitrary iterables are not upload chunks; callers should encode or open
-them explicitly before passing them through streaming `content=`.
+All clients in a process share 4,096 reservation units and at most eight
+executing cleanup callbacks. FogHTTP reserves capacity for a provider and a
+possible distinct iterator before taking ownership or calling a factory. If
+capacity is exhausted, it raises `LifecycleError`. A rejected factory is never
+called. A rejected direct source remains caller-owned. Previously accepted
+parts still receive cleanup.
+
+When the iterator is known, it is cleaned up before its source. If creating an
+iterator blocks, interruption may close the source first while capacity stays
+reserved for a late iterator. Synchronous callbacks run on dedicated workers.
+Async cleanup scheduled on an event loop stays on that loop. Cancelling a
+request or reaching the wait timeout does not release capacity still in use.
+A permanently blocked callback or an unfinished cleanup on a closed loop can
+leave capacity unavailable. After a fork, a child has its own capacity and
+leaves parent-owned resources alone.

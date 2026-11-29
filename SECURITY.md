@@ -1,9 +1,9 @@
 # Security Policy
 
-FogHTTP is a Rust-powered HTTP client for Python services. Security work is
-part of the core project scope because the client handles network input, TLS
-trust, redirects, request bodies, response bodies, credentials, cancellation,
-and resource limits.
+Report suspected vulnerabilities privately. Use GitHub's private reporting
+channel if it is enabled. If you need a private contact, ask the maintainer
+for one without describing the vulnerability in public.
+[Report a vulnerability](https://github.com/AmberFog/foghttp/security/advisories/new)
 
 ## Supported Versions
 
@@ -23,25 +23,9 @@ release is the safest path.
 
 ## Reporting a Vulnerability
 
-Please do not open a public GitHub issue for a suspected vulnerability.
-
-Preferred reporting channels:
-
-1. Use GitHub private vulnerability reporting for the repository, if it is
-   available.
-2. If private reporting is not available, contact the maintainer through GitHub
-   without posting vulnerability details publicly:
-   - maintainer: [GefMar](https://github.com/GefMar)
-   - coordination channel:
-     [GitHub Discussions](https://github.com/AmberFog/foghttp/discussions)
-
-If you need to use GitHub Discussions to start coordination, keep the public
-message minimal. Do not include exploit details, proof-of-concept code, secrets,
-private certificates, production tokens, logs with sensitive data, or customer
-information in the public post.
-
-After a private or otherwise appropriate reporting path is established, please
-include as much of the following as you can:
+Contact [GefMar](https://github.com/GefMar) if private reporting is unavailable.
+Use [Discussions](https://github.com/AmberFog/foghttp/discussions) only to
+arrange a private channel. In the private report, include:
 
 - affected FogHTTP version or commit
 - Python version, operating system, and platform
@@ -94,10 +78,10 @@ FogHTTP currently makes several conservative choices:
 - URL credentials, common token query parameters, sensitive headers, and body
   bytes are redacted from debug and error surfaces.
 - Buffered responses are limited by per-response and aggregate memory budgets.
-- Request concurrency is bounded by global and per-origin active request limits
-  and a pending request limit.
+- Request concurrency and the pending queue are bounded by default. A separate
+  per-origin active request limit is opt-in.
 
-Security reports that weaken any of these guarantees are high priority.
+Reports of a violation of these guarantees have high priority.
 
 ## Dependency Monitoring
 
@@ -135,9 +119,9 @@ The following are usually out of scope unless they demonstrate a concrete
 FogHTTP vulnerability:
 
 - attacks that require arbitrary code execution in the caller process
-- reports about unsupported features such as HTTP/2, SOCKS/PAC proxy routing,
-  TLS-to-proxy endpoints, browser-grade cookie policy, or streaming response
-  decompression unless the current code exposes unsafe behavior
+- requests for unsupported features such as HTTP/2, SOCKS/PAC proxy routing,
+  TLS-to-proxy endpoints or browser-grade cookie policy. Security issues in
+  supported features, including opt-in streaming decompression, are in scope.
 - denial-of-service reports that ignore documented response and request limits
 - issues caused only by intentionally disabling security in user application
   code outside FogHTTP

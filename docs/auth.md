@@ -1,135 +1,82 @@
 # Authentication
 
-FogHTTP provides a small client-level authentication API for Basic credentials
-and request-aware header refresh. Pass `auth=` to either `Client` or
-`AsyncClient`; both clients use the same synchronous contract.
+Set `auth=` on `Client` or `AsyncClient` for Basic auth or for a synchronous
+callback that computes credentials per attempt. For one request with a bearer
+token, pass `headers={"Authorization": f"Bearer {token}"}` directly.
 
 ## Basic Authentication
 
-Pass a `(username, password)` tuple:
-
 ```python
+import os
+
 import foghttp
 
-
-with foghttp.Client(auth=("service-user", "service-password")) as client:
+credentials = (os.environ["SERVICE_USER"], os.environ["SERVICE_PASSWORD"])
+with foghttp.Client(auth=credentials) as client:
     response = client.get("https://api.example.com/me")
     response.raise_for_status()
 ```
 
-FogHTTP encodes the `username:password` payload as UTF-8 and then Base64. A
-username cannot contain `:` because that character separates the two fields;
-passwords may contain it. Use HTTPS because Basic credentials are encoded, not
-encrypted.
+Use HTTPS. Basic auth sends the UTF-8 `username:password` string encoded in
+Base64. A password can contain a colon, but the username cannot.
 
 ## Callable Authentication
 
-A callable receives an immutable `AuthRequest` and returns any normal
-`HeaderSource`: a mapping, an iterable of pairs, `Headers`, or `None`.
+The callback receives the current method, URL, immutable header pairs,
+zero-based redirect hop and request extensions. Return headers as a mapping,
+an iterable of pairs or `Headers`. Returning `None` or an empty collection
+removes the previous attempt's auth contribution.
 
 ```python
+import os
+
 import foghttp
 
-
 def authenticate(request: foghttp.AuthRequest) -> dict[str, str]:
-    tenant = request.extensions["example.tenant"]
-    token = token_store.current_token(tenant)
+    token = os.environ["SERVICE_TOKEN"]
     return {"Authorization": f"Bearer {token}"}
 
-
 with foghttp.Client(auth=authenticate) as client:
-    response = client.get(
-        "https://api.example.com/me",
-        extensions={"example.tenant": "acme"},
-    )
+    response = client.get("https://api.example.com/me")
 ```
 
-`AuthRequest` contains the current method, URL, immutable header pairs,
-redirect-hop number, and request extensions. Before every snapshot, FogHTTP
-restores the auth-free header layer, including client defaults and per-request
-values, so refresh logic never sees or permanently replaces its stale output.
-Returning `None` or an empty header source removes the previous auth-managed
-values and leaves that lower layer in place.
+Each attempt, including a retry or same-origin redirect, restores the
+auth-free headers before invoking the callback. It runs inline on a
+transport worker before request-slot acquisition. Concurrent requests may
+call it at once. Use a fast, thread-safe credential source. Keep network I/O,
+event-loop-local state and calls to the same client out of the callback.
 
-The hook runs at the start of every transport attempt, before request-slot and
-connection acquisition, including a retry and a same-origin redirect. A later
-pool/connection timeout can therefore end the attempt without sending bytes on
-the wire. The hook is synchronous, executes inline on a Rust transport worker
-thread, and may be called concurrently for concurrent requests. Keep it fast,
-thread-safe, independent of event-loop-local state, and do not re-enter the same
-client from the hook. Hook time advances the wall clock used by later total
-timeout checks, but a running callback is not preempted by FogHTTP timeouts,
-task cancellation, or `aclose()`. Once it returns after cancellation, the
-transport request remains aborted and does not acquire a slot or send bytes.
-Time-sensitive signatures must therefore tolerate the configured acquire
-delays. Coroutine functions and awaitable results are rejected.
-
-Hook exceptions propagate unchanged before the request acquires a transport
-slot. Auth does not silently fall back to stale credentials, and retry policy
-does not retry auth-hook failures.
+A hook exception propagates before send without an auth retry. A timeout
+or cancellation cannot preempt a running callback. If cancellation occurs
+while it runs, the aborted request does not acquire a slot or send bytes
+afterward. A valid signature must tolerate any subsequent acquire wait.
 
 ## Header Order And Prepared Requests
 
-Header precedence is:
+Client defaults have the lowest precedence, followed by auth headers, then
+explicit per-request and body-generated headers. FogHTTP also preserves edits
+or deletions on a prepared request. An enabled `auto_accept_encoding`
+supplies its default before auth runs. Explicit values and recorded removals
+take precedence over automatic insertion.
 
-1. client default headers;
-2. auth-managed headers;
-3. per-request headers and body-generated semantic headers.
-
-Opt-in `auto_accept_encoding` supplies a lower-priority default before auth
-runs. The hook sees that header before signing and may replace it. Existing
-explicit Accept-Encoding fields and recorded removals prevent auto insertion.
-On retries the normal auth baseline/refresh rules apply. If auth manages this
-header, cross-origin redirects strip its name along with other auth-managed
-headers; negotiation does not reinsert it after stripping.
-
-An explicit per-request header therefore wins over a header with the same name
-returned by auth. FogHTTP also preserves a header added, changed, or deleted on
-a prepared `Request` after `build_request()`; auth does not overwrite that
-manual decision.
-
-```python
-with foghttp.Client(
-    headers={"Authorization": "Bearer default"},
-    auth=("service-user", "service-password"),
-) as client:
-    response = client.get(
-        "https://api.example.com/me",
-        headers={"Authorization": "Bearer one-request-token"},
-    )
-```
-
-Auth hooks cannot set transport-owned headers such as `Host`, `Content-Length`,
-`Transfer-Encoding`, `Connection`, or `Proxy-Authorization`.
+Callbacks cannot set transport-owned headers such as `Host`, `Content-Length`
+or `Proxy-Authorization`. An explicit auth-supplied `Cookie` takes
+precedence over the jar for that hop. [Cookies](./cookies.md)
 
 ## Redirect Scope
 
 Same-origin redirects refresh auth for the new method and URL. On the first
-cross-origin redirect, FogHTTP removes every header actually managed by auth,
-including custom signature or API-key names, and disables auth for the rest of
-that logical request. The callback is not invoked for the new origin, even if a
-later redirect returns to the original origin.
-
-This rule is deliberately stricter than asking each callback to recognize a
-trust-boundary change. Explicit `Authorization` request headers are also
-removed by the normal cross-origin redirect header policy.
+cross-origin redirect FogHTTP strips auth-managed headers, including custom
+signatures, and disables the callback for the rest of that logical request,
+even on a return to the original origin. The redirect policy also removes
+explicit `Authorization`. [Redirects](./redirects.md)
 
 ## Redaction And Scope
 
-Basic credentials are reduced to the encoded header during configuration and
-are excluded from configuration repr. `AuthRequest` repr shows header and
-extension counts rather than values. Headers generated by an auth hook are
-marked sensitive dynamically, so their values are redacted from
-`Response.request` and redirect-history repr even when they use a vendor-specific
-name. FogHTTP telemetry does not record request headers.
+Auth configuration repr omits credentials, and `AuthRequest` repr omits
+header values and extension contents. Auth-managed headers are marked
+sensitive in request and history representations. Trusted hook code can
+still read raw values and controls its own exception messages.
 
-The callable itself is trusted code: it can read the request snapshot, and the
-contents of an exception raised by the callable remain the application's
-responsibility.
-
-The API is intentionally FogHTTP-native rather than compatible with
-`httpx.Auth`. The opt-in [cookie jar](./cookies.md) is a separate Rust-owned
-transport policy. If an auth hook supplies `Cookie`, that explicit value wins
-for the hop and the jar does not merge into it. OAuth flows, provider SDKs,
-async auth callables, and a public middleware framework remain outside this
-interface.
+FogHTTP does not implement async auth flows, OAuth/provider SDKs, Digest
+auth or `httpx.Auth`. Manage those flows separately.
