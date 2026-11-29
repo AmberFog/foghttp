@@ -107,13 +107,64 @@ workflow run; no historical-run lookup or approval of an older SHA is used.
 Record `full-checks-evidence`, `sdist-provenance`, `sdist-rebuild-evidence`
 and `release-evidence` with the run URL and immutable candidate SHA in the
 release-readiness record. A local test of this wiring does not execute the
-GitHub scheduler or establish a complete platform-matrix result. Benchmark
-review/report or an explicitly approved waiver remain manual requirements
-under [benchmarks.md](./benchmarks.md); this gate does not automate TASK-336.
+GitHub scheduler or establish a complete platform-matrix result.
 
-Before publishing, the release-readiness record also captures the installed-
-wheel example smoke runs and the bounded benchmark smoke evidence defined in
-[benchmarks.md](./benchmarks.md).
+### Release Benchmark Smoke
+
+Run the benchmark smoke before publishing. Use the
+[FogHttpBenchmark repository](https://github.com/AmberFog/FogHttpBenchmark)
+to compare the exact candidate with a baseline on the same host. A maintainer
+reviews timing changes. Normal pull-request CI has no wall-clock threshold.
+
+Start from a clean benchmark checkout at a recorded full SHA. Pin the
+candidate by full SHA and verify the lock. Only the manifest and lockfile may
+change after pinning. Commit any other harness change before taking the
+baseline and candidate measurements.
+
+```bash
+candidate_sha="<full-candidate-commit-sha>"
+uv add "foghttp @ git+https://github.com/AmberFog/foghttp.git" \
+  --rev "$candidate_sha"
+uv lock --check
+uv run --locked foghttp-benchmark \
+  --suite request-builder \
+  --clients foghttp \
+  --modes async,sync \
+  --iterations 100 \
+  --warmup 10 \
+  --repeats 3 \
+  --scenarios absolute-url,json-body,send-prepared-get \
+  --no-progress \
+  --output-dir "results/release-smoke-${candidate_sha}"
+```
+
+Use the same host, Python, harness revision and workload options for the
+baseline. The release tag, candidate and FogHTTP lock entry must resolve to
+the same full SHA. Verify the report's FogHTTP package version, successful
+exit, valid rows and zero unexpected measured or warmup errors. Missing
+warmup results leave the smoke unverified. Rerun with a harness that records
+them or obtain an explicit maintainer waiver. Classify or
+rerun warning, invalid or needs-rerun results. Explain any other dependency
+changes and record the maintainer's timing decision. For a change to a
+specific hot path or resource lifecycle, also run its full benchmark suite.
+
+Retain the following in the release-readiness issue or pull request:
+
+- Candidate version, release tag and full SHA. Baseline version and full SHA.
+- Source-example and installed-wheel smoke run URLs and outcomes for each
+  supported CPython version in the CI matrix.
+- For each benchmark run, the harness SHA and clean-start status, manifest
+  and lockfile SHA-256 digests, retained files or reproducible patch,
+  resolved FogHTTP SHA and reported package version.
+- Host, Python, exact command, retained report URI and SHA-256 for both runs.
+- Benchmark status, timing decision, reviewer and rationale, with any
+  warnings, reruns or waiver.
+
+Both example smokes must pass. The benchmark requires a valid comparison
+with no apparent regression or an explicit maintainer waiver recording the
+approver and reason. Missing evidence, local-only artifacts, unrecorded harness
+changes, mismatched digests or incomparable baselines leave the gate open.
+Requalify if the candidate code changes or the release tag moves.
 
 ### Non-Publishing Native Verification
 

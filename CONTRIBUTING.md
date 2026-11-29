@@ -264,8 +264,7 @@ Before requesting review, please check:
 - security-sensitive behavior has regression tests
 - new errors and diagnostics avoid leaking secrets
 - limitations are documented honestly if the feature is partial
-- release pull requests complete every evidence field for the example and
-  benchmark smoke gates in [docs/benchmarks.md](./docs/benchmarks.md)
+- release pull requests include the required [example and benchmark smoke evidence](./docs/packaging.md#release-benchmark-smoke)
 
 The project is small on purpose. A contribution that preserves that clarity is
 usually easier to merge than a broad change that tries to solve several future
