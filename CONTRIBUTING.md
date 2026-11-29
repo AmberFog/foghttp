@@ -1,271 +1,104 @@
 # Contributing to FogHTTP
 
-Thank you for taking the time to improve FogHTTP.
-
-FogHTTP is a focused pre-`0.5` HTTP client for Python with a Rust transport
-core. The project is intentionally focused: it is built for controlled
-service-to-service HTTP workloads where explicit lifecycle, predictable
-resource usage, cancellation, redirect safety, TLS trust boundaries, and
-request pressure visibility matter more than broad browser-like feature parity.
-
-The project values engineers who are interested in serious implementation work:
-debugging, measurement, API design, resource ownership, security boundaries, and
-tests. Project discussions should stay focused on engineering work rather than
-political, religious, ideological, or other unrelated debates.
-
-AI tools are allowed, but they do not replace engineering ownership. Every line
-submitted to FogHTTP must be understood, reviewed, tested, and maintainable by a
-human contributor.
-
-Until version `0.5.0`, backward compatibility is not guaranteed. The project
-still tries to keep public interfaces stable and avoid unnecessary breaking
-changes.
+FogHTTP is an HTTP client for Python services. Changes should preserve explicit
+client ownership, predictable resource use and safe handling of credentials.
+Public interfaces may change before 0.5.0.
 
 ## Project Channels
 
-Use the public GitHub project spaces for normal project communication:
+- Ask questions or discuss the roadmap in [GitHub Discussions](https://github.com/AmberFog/foghttp/discussions).
+- Report bugs and propose features in [GitHub Issues](https://github.com/AmberFog/foghttp/issues).
+- Submit patches through [pull requests](https://github.com/AmberFog/foghttp/pulls).
+- Report suspected vulnerabilities privately. [Security policy](./SECURITY.md)
 
-- maintainer: [GefMar](https://github.com/GefMar)
-- general questions, roadmap, support, and community concerns:
-  [GitHub Discussions](https://github.com/AmberFog/foghttp/discussions)
-- bugs and focused feature requests:
-  [GitHub Issues](https://github.com/AmberFog/foghttp/issues)
-- pull requests and code review:
-  [GitHub Pull Requests](https://github.com/AmberFog/foghttp/pulls)
-
-Do not post secrets, credentials, private customer data, or unpublished
-security vulnerability details in public discussions or issues. For security
-reports, follow [SECURITY.md](./SECURITY.md).
+The maintainer is [GefMar](https://github.com/GefMar). Keep discussions focused
+on the project and follow the [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Good Contributions
 
-Good contributions usually make FogHTTP safer, clearer, more observable, or
-easier to adopt without weakening its resource-control model.
-
-Useful contribution areas include:
-
-- bug fixes with focused regression tests
-- documentation that matches the current behavior
-- tests for lifecycle, cancellation, timeouts, redirects, TLS, and backpressure
-- small compatibility improvements for the existing request/response API
-- performance work backed by benchmarks or a clear measurement plan
-- public API refinements discussed before implementation
-
-Large feature-parity additions are not automatically a good fit. Streaming,
-cookies, auth helpers, proxy support, retry policy, HTTP/2, and telemetry
-exporters need careful design because they touch resource ownership, security,
-and Python/Rust boundaries.
-
-## AI-Assisted Contributions
-
-FogHTTP is not opposed to AI-assisted development. Contributors may use AI tools
-for exploration, refactoring support, test ideas, documentation drafts, or code
-generation.
-
-The standard is simple: the human contributor is responsible for the result.
-
-If you cannot write code without AI, FogHTTP is not the right project for you.
-This is a hard requirement, not a preference. AI-assisted work is welcome only
-from contributors who can still design, implement, debug, review, and maintain
-the code themselves without AI assistance.
-
-Do not submit AI-generated or vibe-coded changes that you cannot explain,
-debug, test, and maintain yourself. A pull request is not acceptable just
-because an AI tool produced plausible code or because the tests happened to
-pass locally.
-
-AI-assisted changes must meet the same bar as any other contribution:
-
-- the design must fit FogHTTP's architecture and resource model
-- the code must be reviewed by the human author before submission
-- behavior must be covered by focused tests
-- performance-sensitive changes must be checked for latency, memory, runtime,
-  allocation, contention, or client lifecycle regressions
-- public API and documentation changes must be intentional
-- security-sensitive paths must be checked for leaks, unsafe defaults, resource
-  exhaustion, cancellation bugs, and redirect or TLS regressions
-- the contributor must be able to answer review questions about the code
-
-People who depend on AI to write code they do not fully understand do not belong
-in this project. AI can assist engineering judgment; it cannot replace it.
-
-## Performance Regressions
-
-FogHTTP is performance-sensitive software. Passing tests are necessary, but they
-are not enough. A change can be functionally correct and still make users pay
-through worse latency, higher memory usage, extra allocations, more threads,
-slower client creation, lock contention, weaker cancellation behavior, or
-degraded high-concurrency throughput.
-
-Contributors must think about performance as part of correctness, especially
-when touching:
-
-- Rust transport code
-- Python/Rust boundary code
-- request building and response construction
-- redirects and replay policy
-- decompression and buffered body handling
-- TLS setup
-- runtime creation and shutdown
-- resource limits, acquire gates, pressure metrics, and diagnostics
-- cancellation, close, timeout, and failure paths
-
-If a change affects a hot path or resource lifecycle, include an explanation of
-the expected performance impact. Use targeted benchmarks, profiling, or before
-and after measurements when the risk is not obvious.
-
-Do not treat "all tests pass" as proof that a change is safe. Tests can miss
-performance regressions. Review must still ask what the change costs under load
-and whether that cost fits FogHTTP's goal: predictable, observable,
-high-concurrency outbound HTTP.
+Useful changes include bug fixes with regression tests, clearer documentation,
+measured performance improvements and small compatibility fixes. New features
+should fit the existing resource and security model.
 
 ## Before You Start
 
-Before opening a pull request:
-
-1. Check the existing documentation and limitations.
-2. Search open issues for related work.
-3. Open or comment on an issue before starting a large change, public API
-   change, Rust transport change, or behavior change that could affect
-   production users.
-4. Keep the scope small enough to review safely.
-
-Security issues should not be reported through public issues. See
-[SECURITY.md](./SECURITY.md).
+Read the [current limitations](./docs/limitations.md) and search existing
+issues. Discuss large changes, new public APIs, Rust transport changes and
+changes to production behavior in an issue before implementation.
 
 ## Development Setup
 
-FogHTTP requires:
-
-- Python `>=3.11`
-- a Rust toolchain with `cargo`
-- `uv`
-
-Install the local extension for development:
+Use GIL-enabled CPython 3.11 through 3.15, Rust 1.88 or
+later, and `uv`. From the repository root, build the extension in place with
+the same command as CI:
 
 ```bash
-uv run --extra dev --with "maturin>=1.7,<2" maturin develop
+uv run --locked --extra dev --with "maturin>=1.7,<2" maturin develop --locked --skip-install
 ```
 
-Run the Python test suite with coverage:
+Run the tests for the behavior you changed. Before submitting, run the full
+Python checks. CI measures coverage on Python 3.14 with a 98% floor.
 
 ```bash
-uv run --extra dev coverage run -m pytest && uv run --extra dev coverage report -m
+uv run --locked --extra dev coverage run -m pytest
+uv run --locked --extra dev coverage report -m
+uv run --locked --extra dev pre-commit run --all-files --show-diff-on-failure
 ```
 
-Run the project checks:
-
-```bash
-uv run --extra dev pre-commit run --all-files --show-diff-on-failure
-```
-
-Check that every top-level `examples/*.py` file still imports without running
-its network-dependent `main` block:
-
-```bash
-uv run --extra dev pytest -q tests/examples
-```
-
-When changing Rust code, also run the relevant Rust checks:
+For Rust changes, also run:
 
 ```bash
 cargo fmt --check
-cargo test --all-targets
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
 ```
 
-Use narrower test commands while iterating, then run the broader checks before
-submitting.
+To check example imports without contacting their network endpoints, run
+`uv run --locked --extra dev pytest -q tests/examples`.
 
 ## Engineering Expectations
 
-FogHTTP favors explicit behavior over hidden convenience.
+- Keep sync and async request semantics consistent. Test resource ownership
+  on failure, cancellation, timeout and close as well as success.
+- A convenience API that owns a client must satisfy the existing lifecycle
+  and test contract, including borrowed clients and runtime shutdown.
+  [Explicit client ownership](./docs/lifecycle.md#explicit-client-ownership)
+- Keep TLS verification enabled. Preserve restrictions on credential forwarding,
+  body replay and HTTPS downgrades. Keep secrets and bodies out of diagnostics.
+- When changing the Python/Rust boundary, review locking, GIL handling,
+  cancellation and error mapping. [PyO3 boundary notes](./docs/pyo3-boundary.md)
 
-Please keep these constraints in mind:
+## Performance Regressions
 
-- clients own transport resources explicitly through `close()` / `aclose()`
-- sync and async clients should share the same request model where practical
-- resource limits, pending queues, and pressure diagnostics must describe the
-  real transport behavior
-- cancellation, close, timeout, and failure paths need tests, not only happy
-  paths
-- debug/error surfaces must not leak credentials, sensitive headers, URL
-  secrets, or request/response bodies
-- TLS verification must stay enabled; FogHTTP intentionally does not expose
-  `verify=False`
-- redirects must remain conservative about cross-origin credential forwarding,
-  body replay, and HTTPS-to-HTTP downgrades
-- public docs and examples must match implemented behavior
+For changes to a hot path or resource lifecycle, describe the expected cost
+under load. Use a targeted before/after benchmark or profile when the impact
+on latency, throughput, memory, threads or contention is unclear.
 
-If a change touches the Python/Rust boundary, pay special attention to resource
-ownership, task cancellation, runtime shutdown, GIL interaction, and error
-mapping.
+## AI-Assisted Contributions
+
+AI tools are permitted. The human author must be able to design, write,
+explain, debug and maintain the work independently, review it before
+submission and answer questions about its behavior. The same test, security
+and performance requirements apply.
 
 ## Code Style
 
-Follow the existing project style. In general:
-
-- keep modules organized by responsibility
-- prefer typed, inspectable Python APIs
-- keep Rust ownership and lifecycle boundaries explicit
-- use clear names instead of short local aliases
-- add abstractions only when they remove real complexity
-- keep unrelated cleanup out of feature or bug-fix PRs
-- update docs and examples when public behavior changes
-
-Tests should prove observable behavior. For lifecycle, cancellation, metrics,
-redirects, TLS, and resource-limit changes, assert on public state, errors, or
-diagnostics where possible.
-
-Keep Rust unit tests and their test-only helpers in separate files under the
-module they exercise. Use `foo.rs` with `foo/tests.rs`, or `foo/mod.rs` with
-`foo/tests.rs`, connected by `#[cfg(test)] mod tests;`. Keep existing focused
-test modules and names when extracting inline tests. Test modules can access
-their parent's private items; do not widen production visibility just for tests.
-
-Any future convenience helper must satisfy the normative
-[explicit client ownership contract](docs/lifecycle.md#explicit-client-ownership).
-Treat its lifecycle and test matrix as required review gates, including sync
-and async coverage where applicable, runtime isolation, borrowed-client
-usability, streaming cleanup, and terminal quiescence without resource leaks.
-Do not introduce a hidden global client or shared connection pool.
+Follow existing module boundaries and type conventions. Test observable
+behavior through the public API where possible. For either `foo.rs` or
+`foo/mod.rs`, put Rust unit tests and their helpers in `foo/tests.rs` and
+include them with `#[cfg(test)] mod tests;`. Preserve private visibility and
+existing focused test modules.
 
 ## Commit Messages
 
-Use Conventional Commits:
-
-```text
-feat(client): add typed request options
-fix(redirects): strip auth on cross-origin redirects
-test(lifecycle): cover async cancellation cleanup
-docs(tls): clarify custom CA trust mode
-```
-
-When a commit relates to a GitHub issue, reference it in the footer:
-
-```text
-fix(redirects): block scheme downgrade redirects
-
-Refs #123
-```
-
-Use `Fixes #123` or `Closes #123` only when the commit fully closes the issue.
+Use Conventional Commits, for example `fix(redirects): block scheme downgrade redirects`.
+If the change relates to an issue, reference it with `Refs #123`. Use `Fixes #123` or
+`Closes #123` only when the commit resolves it.
 
 ## Pull Request Checklist
 
-Before requesting review, please check:
-
-- the change has a focused scope
-- related issues are linked
-- Python tests pass
-- Rust tests pass when Rust code changed
-- pre-commit passes
-- every top-level `examples/*.py` file passes the import smoke check
-- public API changes update types, docs, and examples
-- security-sensitive behavior has regression tests
-- new errors and diagnostics avoid leaking secrets
-- limitations are documented honestly if the feature is partial
-- release pull requests include the required [example and benchmark smoke evidence](./docs/packaging.md#release-benchmark-smoke)
-
-The project is small on purpose. A contribution that preserves that clarity is
-usually easier to merge than a broad change that tries to solve several future
-features at once.
+- Keep the patch focused and link related issues.
+- Include regression coverage for behavior changes, including sensitive failure paths.
+- Update types, examples, public documentation and limitations when the interface changes.
+- Run Python tests, example imports, pre-commit and the applicable Rust checks.
+- For release PRs, attach the [example and benchmark smoke evidence](./docs/packaging.md#release-benchmark-smoke).

@@ -1,132 +1,69 @@
 # SSRF Protection
 
-FogHTTP provides an opt-in `SSRFPolicy` for service clients that accept URLs
-from users, webhooks, feeds, callbacks, or other partially trusted sources. The
-policy is disabled by default because a general-purpose HTTP client cannot know
-which destinations an application intends to trust.
-
-Enable the default public-network guard on either client:
+Enable `SSRFPolicy` on a client that accepts URLs from untrusted sources.
+By default the option is off. Passing `SSRFPolicy()` allows HTTP and HTTPS
+to public destinations and checks redirects and DNS answers.
 
 ```python
 import foghttp
 
-
-client = foghttp.Client(ssrf=foghttp.SSRFPolicy())
-async_client = foghttp.AsyncClient(ssrf=foghttp.SSRFPolicy())
-```
-
-The default policy accepts HTTP and HTTPS destinations, then rejects IP
-addresses that are private, loopback, link-local, multicast, cloud metadata,
-unspecified, or otherwise reserved for common special-use networks. IPv4,
-IPv6, IPv4-mapped IPv6, and common IPv4-embedding transition forms are
-checked.
-
-IPv6 destinations are accepted only from IANA-allocated global-unicast
-prefixes or the globally reachable well-known NAT64 prefix. The list is
-conservative: a newly allocated prefix remains blocked until FogHTTP updates
-its registry snapshot. The checked-in classifier was audited on 2026-07-23
-against the IPv4 and IPv6 special-purpose registries updated 2025-10-09 and
-the IPv6 global-unicast registry updated 2025-10-10. When those registries
-change, maintainers update the Rust prefix table, special-use exceptions, and
-classification tests together.
-
-## Destination Allowlists
-
-Use scheme, exact-origin, and domain allowlists to narrow a service client:
-
-```python
 policy = foghttp.SSRFPolicy(
     allowed_schemes=("https",),
     allowed_origins=("https://api.example.com",),
     allowed_domains=("downloads.example.org",),
 )
 
-client = foghttp.Client(ssrf=policy)
+with foghttp.Client(ssrf=policy) as client:
+    response = client.get("https://api.example.com/health")
+    response.raise_for_status()
 ```
 
-The rules are:
+The same policy works with `AsyncClient`. The guard checks IPv4, IPv6 and
+recognized embedded IPv4 forms. Loopback, private, link-local, metadata,
+multicast, unspecified and reserved destinations are blocked by default.
 
-- `allowed_schemes` defaults to `http` and `https` and may narrow the client to
-  either scheme.
-- If both destination lists are empty, any destination with a permitted scheme
-  may proceed to IP validation.
-- If `allowed_origins` or `allowed_domains` is non-empty, a destination must
-  match at least one entry.
-- Origins match the normalized scheme, host, and effective port exactly.
-- String origins must use an explicit `http://` or `https://` authority and may
-  contain only an optional trailing slash. Empty ports, dot-segment paths,
-  control characters, query strings, and fragments are rejected rather than
-  normalized into an allowlist entry. IP literals must use unambiguous IPv4
-  dotted-decimal or bracketed IPv6 syntax; integer, hexadecimal, octal, short,
-  and mixed numeric IPv4 forms are rejected.
-- A domain entry matches the domain itself and its subdomains on label
-  boundaries. Entries use normalized DNS-label syntax; wildcard syntax,
-  URL escapes, ports, paths, and IP literals are rejected.
-- All DNS names remain subject to post-resolution IP validation, including
-  names listed in `allowed_origins` or `allowed_domains`.
+## Destination Allowlists
 
-An exact origin containing an IP literal is the only explicit exception to the
-non-public-address rule. This supports a client dedicated to one trusted
-internal endpoint without enabling an unrestricted private-network bypass:
+- **Schemes.** Select HTTP, HTTPS or both. The default permits both.
+- **Origins.** Match the exact normalized scheme, host and effective port.
+  Supply an authority and optionally a trailing slash. Paths, query strings,
+  fragments and ambiguous IP spellings are rejected.
+- **Domains.** A bare DNS name matches the apex and subdomains on label
+  boundaries. Wildcards, ports, IP literals and paths are rejected.
 
-```python
-internal = foghttp.SSRFPolicy(
-    allowed_schemes=("https",),
-    allowed_origins=("https://10.20.30.40:8443",),
-)
-```
+With both destination lists empty, public destinations on permitted schemes
+are eligible. Otherwise the destination must match an origin **or** a domain.
+Allowlisted DNS names still undergo IP validation.
 
-Do not build that allowlist from request data. Treat it as trusted application
-configuration. Metadata, multicast, unspecified, and reserved special-use
-addresses remain blocked even when listed as an exact origin.
+An exact origin containing an IP literal can allow a trusted private
+endpoint, including its specific port. Configure exceptions from trusted
+application settings. Metadata, multicast, unspecified and reserved addresses
+remain blocked even when listed.
 
 ## Redirect And DNS Enforcement
 
-FogHTTP evaluates the destination policy before the initial request and before
-every followed redirect hop. A redirect cannot escape the client-level
-allowlist or switch to a blocked address.
+FogHTTP checks the initial destination and each redirect it follows. On
+resolution it validates every returned address. One disallowed address
+rejects the whole answer. The connector uses the validated addresses
+without a second lookup. New resolutions repeat validation, and a pool may
+reuse an already validated connection.
 
-For DNS names, the Rust resolver checks every returned address. If any address
-in a DNS answer is non-public, FogHTTP rejects the entire resolution; it does
-not discard individual blocked addresses. The exact validated address set is
-then passed to the connector, so the connector does not perform a second
-lookup between validation and TCP connect. Each new DNS resolution is checked
-again; a later answer that changes to a blocked address is rejected. A pooled
-connection may reuse the endpoint that was already validated when that
-connection was opened.
-
-Proxy routes fail closed while `SSRFPolicy` is enabled. HTTP forward proxies
-and HTTPS `CONNECT` proxies may resolve the target remotely, so the client
-cannot prove that the checked local DNS result is the address used by the
-proxy. Use network-layer egress controls when a protected workload must also
-use a proxy.
+A selected proxy route is rejected because a proxy can resolve the target
+itself. Use network egress policy when routing requires a proxy or a
+deployment-specific address translator. Newly allocated IPv6 ranges can
+remain blocked until the library's registry snapshot is updated.
 
 ## Errors And Privacy
 
-A rejected request raises `SSRFError`, a `RequestError` subtype, with an
-`SSRF policy blocked target` message. Its stable `reason` is one of:
+Catch `foghttp.SSRFError`, a `RequestError`, and inspect `error.reason`.
+`SSRFViolationReason` distinguishes `DESTINATION_NOT_ALLOWED`,
+`NON_PUBLIC_ADDRESS`, `PROXY_RESOLUTION_UNSUPPORTED`, and
+`SCHEME_NOT_ALLOWED`. `UNKNOWN` means a classification is unavailable.
+Diagnostics include only the normalized origin or DNS hostname, excluding
+userinfo, path, query, fragment and resolved-address details.
 
-- `SSRFViolationReason.DESTINATION_NOT_ALLOWED`;
-- `SSRFViolationReason.NON_PUBLIC_ADDRESS`;
-- `SSRFViolationReason.PROXY_RESOLUTION_UNSUPPORTED`;
-- `SSRFViolationReason.SCHEME_NOT_ALLOWED`.
-
-`SSRFViolationReason.UNKNOWN` represents an unavailable classification, such
-as a malformed or forward-incompatible native error payload. Applications can branch on
-`reason` for audit metrics without parsing the diagnostic text. Diagnostics
-include only a normalized URL origin or DNS hostname; userinfo, paths, query
-parameters, fragments, and resolved IP details are not included.
-
-The policy is an application-layer guard, not a replacement for firewall,
-service-mesh, container, or cloud egress policy. Defense in depth remains
-necessary for workloads that process attacker-controlled URLs. In particular,
-network-specific NAT64 or other translation prefixes cannot be inferred
-generically from a destination address; deployments that expose such
-translators must enforce their reachable IPv4 ranges at the egress boundary.
-See the
-[OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
-for the broader threat model. Address classification follows the IANA
-[IPv4 special-purpose](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml),
-[IPv6 special-purpose](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml),
+Address classification follows the IANA [IPv4 special-purpose](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml),
+[IPv6 special-purpose](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
 and [IPv6 global-unicast](https://www.iana.org/assignments/ipv6-unicast-address-assignments/ipv6-unicast-address-assignments.xhtml)
-registries.
+registries. For network-level controls, see the
+[OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).

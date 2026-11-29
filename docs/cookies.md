@@ -1,41 +1,29 @@
 # Cookies
 
-FogHTTP cookies are client-level, opt-in session state. The default remains
-stateless: `cookies=False` stores nothing and never adds a `Cookie` header.
+Pass `cookies=True` to keep an in-memory cookie jar for one client. Subsequent
+requests through that client can send cookies set by the server. The default
+`cookies=False` disables automatic storage and sending. An explicit `Cookie`
+header still works.
 
 ```python
 import foghttp
 
-
-with foghttp.Client(cookies=True) as client:
-    login = client.post(
-        "https://api.example.com/login",
-        json={"username": "ada", "password": "secret"},  # pragma: allowlist secret
-    )
-    login.raise_for_status()
-
-    profile = client.get("https://api.example.com/profile")
+with foghttp.Client(base_url="https://api.example.com", cookies=True) as client:
+    client.post("/session").raise_for_status()  # Server sets a session cookie.
+    profile = client.get("/profile")
     profile.raise_for_status()
 ```
 
-`AsyncClient(cookies=True)` has the same behavior. The jar belongs to one
-client, is kept only in memory, and disappears with that client. Clients never
-share cookie state implicitly.
+`AsyncClient` uses the same rules. Closing the client discards its jar.
 
 ## Matching And Storage
 
-The Rust transport owns the jar because redirects, retries, and streaming
-response headers are already managed there. Enabling cookies does not add a
-Python callback to each request.
-
-For every `Set-Cookie` response field, FogHTTP independently applies the
-following rules:
+FogHTTP processes each `Set-Cookie` response field independently.
 
 - host-only and `Domain` cookies use HTTP cookie domain matching
-- `Path` uses segment-boundary matching; a missing or relative value uses the
-  request URL's default path
-- `Max-Age` takes precedence over tolerant HTTP cookie-date `Expires` parsing;
-  persistent lifetimes are capped at 400 days and expired cookies are removed
+- `Path` matches at segment boundaries. A missing or relative value uses the
+  request URL's default cookie path
+- `Max-Age` takes precedence over `Expires`. Persistent lifetimes are capped at 400 days and expired cookies are removed
 - `Secure` cookies are accepted and sent only for HTTPS or a trustworthy
   loopback origin
 - an insecure origin cannot overwrite or delete a matching secure cookie
@@ -50,8 +38,7 @@ Cookie values are opaque: supported ASCII header octets, including
 percent-looking values, are preserved exactly rather than decoded or
 canonicalized. Name/value pairs containing non-ASCII `obs-text` are ignored
 rather than transcoded across the Python/Rust string boundary. Cookie scope
-does not include the TCP port. Non-ASCII `Domain` attributes are rejected;
-ASCII punycode domains remain supported.
+does not include the TCP port. Use ASCII punycode for international domain names.
 
 Response headers update the jar before redirect or retry handling, before a
 buffered body is read, and before a streaming response is exposed. A cookie set
@@ -61,23 +48,13 @@ headers.
 
 ## Header Precedence And Redirects
 
-FogHTTP removes only its own previously attached `Cookie` header and selects
-again for every transport attempt and redirect hop. It never blindly forwards
-a managed cookie from the source URL to the redirect target.
-
-An explicit request, prepared-request, client-default, or auth-generated
-`Cookie` header wins for that hop. FogHTTP does not merge the jar into an
-explicit value. The existing redirect security policy preserves explicit
-cookies for same-origin redirects and removes them for cross-origin redirects;
-after removal, the jar may select cookies that independently match the target.
-
-Because HTTP cookies are scoped by host/domain and path rather than port, a
-cookie may be sent to another port on the same matching host. `Secure` still
-prevents sending a secure cookie over an untrusted plain-HTTP destination.
+An explicit `Cookie` from the request, client defaults or auth takes
+precedence over the jar for that hop. On each retry and redirect FogHTTP
+selects managed cookies for the destination. Same-origin redirects keep an
+explicit cookie. Cross-origin redirects strip it, after which the jar may
+independently select cookies for the new URL. See [Redirects](./redirects.md#cookie-scope).
 
 ## Capacity And Expiration
-
-The in-memory jar is bounded:
 
 - at most 4096 octets for the cookie name and value together
 - at most 16 KiB for one `Set-Cookie` field
@@ -85,7 +62,7 @@ The in-memory jar is bounded:
 - at most 3000 cookies per client
 
 Expired entries are removed first. When a domain limit is exceeded, non-secure
-cookies are evicted before secure cookies; equal-priority cookies and global
+cookies are evicted before secure cookies. Equal-priority cookies and global
 overflow are ordered by least recent access. Servers must tolerate cookie
 eviction, as required for interoperable HTTP cookie use.
 
@@ -99,9 +76,7 @@ does not log rejected cookie contents.
 
 ## V1 Boundaries
 
-The v1 jar is an HTTP service-client feature, not a browser cookie engine:
-
-- no public-suffix list is applied; only accept `Domain` cookies from services
+- no public-suffix list is applied. Only accept `Domain` cookies from services
   you trust not to set an overly broad suffix
 - `SameSite`, `Partitioned`, and browser third-party-cookie policy are not
   enforced because FogHTTP has no browser top-level-site context

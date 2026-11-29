@@ -1,8 +1,13 @@
 # Streaming Boundary Copy Experiment
 
-Local development measurements for TASK-324, not a published-release benchmark.
-Baseline: `5a60ffd35f9d861064877a6cda401daf60e2cf03`. Candidate: that revision
-plus the accompanying download-only patch. Upload behavior is unchanged.
+This historical experiment tested one download optimization: passing an owned
+Rust frame to Python removed a copy. Median conversion time for single 64 KiB
+frames fell from 1,742 ns to 667 ns. Whole-response throughput varied by
+workload. For current client comparisons, see [Benchmarks](./benchmarks.md).
+
+The candidate added the download patch from TASK-324 to baseline commit
+`5a60ffd35f9d861064877a6cda401daf60e2cf03`. Upload observations
+below describe those builds.
 
 ## Protocol Chosen Before Candidate Measurements
 

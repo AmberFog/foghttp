@@ -1,8 +1,8 @@
 # Public Typing Contracts
 
-FogHTTP provides structural typing contracts for application integrations that
-consume requests and responses without depending on FogHTTP's concrete runtime
-classes. Import these protocols from `foghttp.types`:
+Use a protocol from `foghttp.types` when a function accepts more than one
+kind of response. For a function that reads only request metadata and status,
+`ResponseProtocol` works with buffered and streaming responses alike.
 
 ```python
 from foghttp.types import ResponseProtocol
@@ -11,15 +11,6 @@ from foghttp.types import ResponseProtocol
 def response_summary(response: ResponseProtocol) -> str:
     return f"{response.request.method} {response.status_code}"
 ```
-
-Concrete `Request`, `RequestInfo`, `Response`, `StreamResponse`, and
-`AsyncStreamResponse` objects satisfy the applicable protocols without
-inheriting from them.
-
-Client wrappers can also import `HttpVersion` and `HttpVersions` from
-`foghttp.types`. The current literal domain contains only `"HTTP/1.1"`, matching
-the explicit `Client` and `AsyncClient` `http_versions=` option; HTTP/2 is not
-implemented.
 
 ## Request And Response Protocols
 
@@ -31,10 +22,10 @@ implemented.
 | `StreamResponseProtocol` | `ResponseProtocol` plus synchronous bytes, text, and line iterators and `close()`. |
 | `AsyncStreamResponseProtocol` | `ResponseProtocol` plus asynchronous bytes, text, and line iterators, `close()`, and `aclose()`. |
 
-`RequestProtocol` intentionally excludes request-body state. Buffered bytes,
-direct streams, files, and replayable factories have different ownership and
-replayability rules; use the provider contracts in
-[Upload typing contracts](./upload-types.md) for request bodies.
+`Request` and `RequestInfo` both satisfy `RequestProtocol`. For body inputs,
+use the [upload provider and factory types](./upload-types.md). For client
+wrappers, `HttpVersion` and `HttpVersions` describe the `http_versions=`
+option. The only supported version is `"HTTP/1.1"`.
 
 The streaming protocols describe an already-entered response. The context
 manager returned by `Client.stream()` or `AsyncClient.stream()` remains the
@@ -59,22 +50,11 @@ integration needs redacted observability data.
 
 ## Stability Boundary
 
-These protocols are static typing contracts. They are not decorated with
-`runtime_checkable`, so do not use them with `isinstance()` or `issubclass()`.
-Static structural typing checks method signatures as well as attribute names;
-runtime protocol checks would only test attribute presence.
-
-The public protocols do not expose raw clients, connectors, sockets, permits,
-request-body replayability flags, cancellation handles, PyO3 bridge objects, or
-the private transport adapter protocols. Those remain implementation details
-and are not extension points.
-
-This API is additive. Existing annotations that use concrete FogHTTP classes
-remain valid; migrate to a protocol only when an integration accepts compatible
-wrappers, fakes, or multiple FogHTTP response modes.
-
-FogHTTP checks its public typing examples with strict mypy:
+These protocols are for static checking. They cannot be used with
+`isinstance()` or `issubclass()`. Keep concrete annotations for code that
+needs a specific FogHTTP class. Raw transports, sockets and cancellation
+handles are private. To check the package and its typing examples, run:
 
 ```bash
-uv run --extra dev mypy --no-incremental
+uv run --locked --extra dev mypy --no-incremental
 ```
