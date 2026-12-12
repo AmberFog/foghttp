@@ -12,6 +12,7 @@ ignore = [
     'ANN002', 'ANN003', 'ANN401',
     'ASYNC109',
     'COM812',
+    'CPY001',  # Copyright is documented in the repository LICENSE.
     'D100', 'D101', 'D103', 'D102', 'D104', 'D105', 'D106', "D107", "D400",
     'D203', 'D205',
     "G004",
@@ -26,7 +27,7 @@ ignore = [
 "docs/**/*.py" = ["T201"]
 "examples/**/*.py" = ["T201"]
 "scripts/**/*.py" = ["INP001"]
-"tests/**/test_*.py" = ["S101"]
+"tests/**/test_*.py" = ["S101", "PLR0917"]  # pytest injects fixtures by name.
 "**/*_controller.py" = ["RUF012"]
 
 [lint.flake8-annotations]
