@@ -26,3 +26,11 @@ def test_smoke_rejects_native_extension_outside_installed_target(
 
     with pytest.raises(RuntimeError, match="native module"):
         main()
+
+
+def test_smoke_rejects_orjson_in_base_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "orjson.py").touch()
+    monkeypatch.setattr(sys, "argv", ["wheel_smoke_runtime.py", str(tmp_path), str(tmp_path / "examples")])
+
+    with pytest.raises(RuntimeError, match="unexpectedly installed orjson"):
+        main()

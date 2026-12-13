@@ -1,8 +1,10 @@
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
+from importlib.machinery import PathFinder
 from importlib.metadata import version
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -81,11 +83,26 @@ class SmokeHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self) -> None:
+        self._reply(OK_BODY, "text/plain")
+
+    def do_POST(self) -> None:
+        expected = b'{"id":42}'
+        if (
+            self.headers.get("content-type") != "application/json"
+            or self.headers.get("content-length") != str(len(expected))
+            or self.rfile.read(len(expected)) != expected
+        ):
+            self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        self._reply(b'{"ok":true}', "application/json")
+
+    def _reply(self, body: bytes, content_type: str) -> None:
         self.send_response(OK_STATUS)
-        self.send_header("content-length", str(len(OK_BODY)))
+        self.send_header("content-type", content_type)
+        self.send_header("content-length", str(len(body)))
         self.send_header("connection", "close")
         self.end_headers()
-        self.wfile.write(OK_BODY)
+        self.wfile.write(body)
 
     def log_message(self, _format: str, *_args: object) -> None:
         return
@@ -121,6 +138,7 @@ def main() -> int:
     _, target_arg, examples_arg = sys.argv
     target_dir = Path(target_arg).resolve()
     examples_dir = Path(examples_arg).resolve()
+    require(PathFinder.find_spec("orjson", [str(target_dir)]) is None, "base wheel unexpectedly installed orjson")
     sys.path.insert(0, str(target_dir))
     foghttp = import_module("foghttp")
 
@@ -151,6 +169,9 @@ def main() -> int:
             require(response.status_code == OK_STATUS, "sync response status smoke failed")
             require(response.content == OK_BODY, "sync response body smoke failed")
             require(response.request.method == "GET", "sync request method smoke failed")
+            response = client.post(url, json={"id": 42})
+            require(response.status_code == OK_STATUS, "sync JSON POST failed")
+            require(response.json() == {"ok": True}, "sync JSON decoding failed")
 
         async def smoke_async_client() -> None:
             async with foghttp.AsyncClient() as client:
@@ -158,6 +179,9 @@ def main() -> int:
                 require(response.status_code == OK_STATUS, "async response status smoke failed")
                 require(response.content == OK_BODY, "async response body smoke failed")
                 require(response.request.url == url, "async request URL smoke failed")
+                response = await client.post(url, json={"id": 42})
+                require(response.status_code == OK_STATUS, "async JSON POST failed")
+                require(response.json() == {"ok": True}, "async JSON decoding failed")
 
         asyncio.run(smoke_async_client())
 

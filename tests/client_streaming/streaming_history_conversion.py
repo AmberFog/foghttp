@@ -34,6 +34,7 @@ class HistoryConversionProbe:
         raw: native.RawResponse,
         started: float,
         extensions: foghttp.RequestExtensions,
+        json_decoder: Callable[[bytes], object],
     ) -> foghttp.Response:
         stats = self.client.stats()
         self.reserved_before.append(stats.buffered_response_bytes)
@@ -43,7 +44,7 @@ class HistoryConversionProbe:
             raise AssertionError(msg)
         if len(self.history_items) - 1 == self.failure_index:
             raise RuntimeError(HISTORY_CONVERSION_ERROR)
-        return self.history_converter(raw=raw, started=started, extensions=extensions)
+        return self.history_converter(raw=raw, started=started, extensions=extensions, json_decoder=json_decoder)
 
     def convert_stream(
         self,
@@ -51,9 +52,10 @@ class HistoryConversionProbe:
         raw: native.RawStreamResponse,
         started: float,
         extensions: foghttp.RequestExtensions,
+        json_decoder: Callable[[bytes], object],
     ) -> foghttp.StreamResponse | foghttp.AsyncStreamResponse:
         self.raw_stream = raw
-        return self.stream_converter(raw=raw, started=started, extensions=extensions)
+        return self.stream_converter(raw=raw, started=started, extensions=extensions, json_decoder=json_decoder)
 
 
 def observe_history_conversion(

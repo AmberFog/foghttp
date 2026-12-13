@@ -2,7 +2,6 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from faker import Faker
-import orjson
 import pytest
 
 import foghttp
@@ -24,16 +23,14 @@ def test_get_with_params_and_json_response(sync_http_server: str) -> None:
     assert response.json()["request_line"] == "GET /users?limit=10 HTTP/1.1"
 
 
-def test_post_json_body(sync_http_server: str, faker: Faker) -> None:
-    payload = {"name": faker.name()}
-
+def test_post_json_body(sync_http_server: str) -> None:
     with foghttp.Client() as client:
-        response = client.post(sync_http_server + "/users", json=payload)
+        response = client.post(sync_http_server + "/users", json={"name": "Zoë"})
 
     assert response.request.method == POST
     assert response.request.url == sync_http_server + "/users"
     assert response.request.headers["content-type"] == "application/json"
-    assert response.json()["body"] == orjson.dumps(payload).decode()
+    assert response.json()["body"] == '{"name":"Zoë"}'
 
 
 def test_post_rejects_content_and_json(sync_http_server: str, faker: Faker) -> None:
@@ -68,17 +65,15 @@ def test_post_string_content(sync_http_server: str, faker: Faker) -> None:
     assert response.json()["body"] == name
 
 
-def test_send_prepared_request(sync_http_server: str, faker: Faker) -> None:
-    payload = {"name": faker.name()}
-
+def test_send_prepared_request(sync_http_server: str) -> None:
     with foghttp.Client() as client:
-        request = client.build_request(POST, sync_http_server + "/users", json=payload)
+        request = client.build_request(POST, sync_http_server + "/users", json={"name": "Ada"})
         response = client.send(request)
 
     assert response.request.method == POST
     assert response.request.url == sync_http_server + "/users"
     assert response.request.headers["content-type"] == "application/json"
-    assert response.json()["body"] == orjson.dumps(payload).decode()
+    assert response.json()["body"] == '{"name":"Ada"}'
 
 
 def test_send_manual_request(sync_http_server: str, faker: Faker) -> None:

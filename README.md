@@ -16,9 +16,9 @@ requests to share connections and set limits on concurrency and buffered data.
 python -m pip install foghttp
 ```
 
-FogHTTP 0.4.3 targets GIL-enabled CPython 3.11 through 3.15. On Linux,
-the minimum glibc version for binary dependencies is 2.17 on Python 3.11-3.14
-and 2.39 on Python 3.15. [Wheel availability and platform requirements](https://github.com/AmberFog/foghttp/blob/main/docs/packaging.md)
+FogHTTP 0.4.3 targets GIL-enabled CPython 3.11 through 3.15. Linux wheels
+target `manylinux2014` (glibc 2.17) on x86_64 and aarch64.
+[Wheel availability and platform requirements](https://github.com/AmberFog/foghttp/blob/main/docs/packaging.md)
 
 ## Quick Start
 

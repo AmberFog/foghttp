@@ -103,6 +103,7 @@ class ClientCore:
                     self._config.auto_accept_encoding if auto_accept_encoding is None else auto_accept_encoding
                 ),
             ),
+            json_codec=self._config.json_codec,
         )
 
     def stats(self) -> TransportStats:
