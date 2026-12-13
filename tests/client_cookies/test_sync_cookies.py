@@ -59,8 +59,10 @@ def test_sync_cookie_jar_preserves_supported_opaque_values_on_the_wire(
         response = client.get(sync_http_server + SECURITY_HEADERS_PATH)
 
     assert header_values(response.json(), "cookie") == [
-        'opaque=%41%2F%25; quoted="a%2Fb"; literal=100%; encoded=%FF; empty=; '
-        "equals=a=b; nameless-token; ascii=sibling",
+        (
+            'opaque=%41%2F%25; quoted="a%2Fb"; literal=100%; encoded=%FF; empty=; '
+            "equals=a=b; nameless-token; ascii=sibling"
+        ),
     ]
 
 

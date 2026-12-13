@@ -1,8 +1,8 @@
 //! Allocation evidence for the exact codec builds qualified by TASK-123.
 //!
-//! flate2 1.1.9 `gz/mod.rs` bounds extra/name/comment at 65535 bytes each;
+//! flate2 1.1.11 `gz/mod.rs` bounds extra/name/comment at 65535 bytes each;
 //! name/comment `Vec` capacities are at most 65536. `ffi/miniz_oxide.rs` owns
-//! one boxed `miniz_oxide` 0.8.9 `InflateState` (fixed tables and 32768-byte window).
+//! one boxed `miniz_oxide` 0.9.1 `InflateState` (fixed tables and 32768-byte window).
 //! gzip replaces, rather than accumulates, member headers.
 //!
 //! brotli-decompressor 5.0.3 `decode.rs` allocates the ring only while absent;
@@ -217,12 +217,12 @@ fn allocation_measurement_preserves_exact_peak_and_reallocation_overlap() {
 #[test]
 fn dependency_versions_require_allocation_requalification() {
     let manifest = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
-    assert!(manifest.contains("\nflate2 = \"1.1.9\"\n"));
+    assert!(manifest.contains("\nflate2 = \"1.1.11\"\n"));
     assert!(manifest.contains("\nbrotli = \"8.0.4\"\n"));
     let lock = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock"));
     for (name, version) in [
-        ("flate2", "1.1.9"),
-        ("miniz_oxide", "0.8.9"),
+        ("flate2", "1.1.11"),
+        ("miniz_oxide", "0.9.1"),
         ("brotli", "8.0.4"),
         ("brotli-decompressor", "5.0.3"),
         ("alloc-stdlib", "0.2.4"),

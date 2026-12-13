@@ -9,9 +9,11 @@ For DNS and address enforcement, use [SSRF protection](./ssrf.md).
 ```python
 import foghttp
 
+
 def allow_service_origin(request: foghttp.TransportPolicyRequest) -> None:
     if foghttp.URL(request.url).origin != "https://api.example.com":
         raise PermissionError("unexpected service origin")
+
 
 hooks = foghttp.TransportPolicyHooks(before_send=allow_service_origin)
 with foghttp.Client(policy_hooks=hooks) as client:

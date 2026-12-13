@@ -43,7 +43,7 @@ repos:
       - id: uv-lock
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.20
+    rev: v0.17.7
     hooks:
       - id: ruff-format
       - id: ruff-check
@@ -61,12 +61,12 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.1.0
+    rev: v2.4.1
     hooks:
       - id: mypy
         additional_dependencies:
           - no_implicit_optional
-          - opentelemetry-api>=1.45.1,<2
+          - opentelemetry-api>=1.45.2,<2
           - orjson>=3.11,<4
           - prometheus-client>=0.25,<1
           - typing-extensions>=4.3.0,<5

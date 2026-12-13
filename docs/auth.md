@@ -32,9 +32,11 @@ import os
 
 import foghttp
 
+
 def authenticate(request: foghttp.AuthRequest) -> dict[str, str]:
     token = os.environ["SERVICE_TOKEN"]
     return {"Authorization": f"Bearer {token}"}
+
 
 with foghttp.Client(auth=authenticate) as client:
     response = client.get("https://api.example.com/me")

@@ -21,6 +21,10 @@ pub fn build_tls_config(
         );
     }
 
+    #[expect(
+        deprecated,
+        reason = "Keep the ring backend for the existing wheel targets"
+    )]
     let provider = ring::default_provider();
     let builder = ClientConfig::builder_with_provider(provider.into())
         .with_safe_default_protocol_versions()

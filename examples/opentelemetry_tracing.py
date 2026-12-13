@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "foghttp[opentelemetry]",
-#     "opentelemetry-sdk>=1.45.1,<2",
+#     "opentelemetry-sdk>=1.45.2,<2",
 # ]
 #
 # [tool.uv.sources]
