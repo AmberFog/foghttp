@@ -17,6 +17,8 @@ def test_top_level_exports() -> None:
     assert foghttp.AsyncClient is not None
     assert foghttp.AsyncStreamResponse is not None
     assert foghttp.Headers is not None
+    assert foghttp.JSONCodec is types_module.JSONCodec
+    assert "JSONCodec" in foghttp.__all__
     assert foghttp.Request is not None
     assert foghttp.RequestExtensions is not None
     assert foghttp.RequestInfo is not None

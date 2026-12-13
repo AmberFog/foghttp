@@ -11,6 +11,7 @@ __all__ = (
     "BufferedResponseProtocol",
     "HttpVersion",
     "HttpVersions",
+    "JSONCodec",
     "QueryParamItem",
     "QueryParamItems",
     "QueryParamValue",
@@ -34,6 +35,7 @@ from typing import TypeAlias
 
 from . import multipart as multipart_types
 from .http import HttpVersion, HttpVersions
+from .json import JSONCodec
 from .protocols import (
     AsyncStreamResponseProtocol,
     BufferedResponseProtocol,

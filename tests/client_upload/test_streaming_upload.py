@@ -4,13 +4,13 @@ import asyncio
 from contextvars import ContextVar
 import gc
 import io
+import json
 import os
 import time
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 import warnings
 
-import orjson
 import pytest
 
 import foghttp
@@ -139,7 +139,7 @@ def test_sync_stream_response_accepts_streaming_upload(sync_http_server: str) ->
             content=content,
         ) as response,
     ):
-        payload = orjson.loads(b"".join(response.iter_bytes()))
+        payload = json.loads(b"".join(response.iter_bytes()))
 
     assert payload["body"] == "stream response"
 
@@ -616,7 +616,7 @@ async def test_async_stream_response_accepts_streaming_upload(http_server: str) 
             content=content,
         ) as response,
     ):
-        payload = orjson.loads(b"".join([chunk async for chunk in response.aiter_bytes()]))
+        payload = json.loads(b"".join([chunk async for chunk in response.aiter_bytes()]))
 
     assert payload["body"] == "async stream"
 

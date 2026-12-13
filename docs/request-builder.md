@@ -148,12 +148,57 @@ with foghttp.Client(base_url="https://api.example.com/v1") as client:
 Building a request opens no sockets and takes no pool slots. Sending it
 through another client does not reapply that client's builder defaults.
 
+## JSON codecs
+
+`Client` and `AsyncClient` accept a `json_codec` with synchronous `encode` and
+`decode` methods. The default (`None`) uses Python's `json` module with the
+compatibility rules below. See [JSONCodec](./typing.md#jsoncodec) for a custom
+object and an example using `msgspec.json`.
+
+FogHTTP encodes `json=` once when building the request. Sending it through
+another client, retrying it or following a body-preserving redirect reuses
+the prepared bytes. The sending client supplies the decoder for the response
+and for buffered redirect history, including history on streaming responses.
+Each `response.json()` call passes the original bytes to the decoder, even
+after the client closes. A manually constructed `Response` uses the default.
+Custom codec errors propagate directly. FogHTTP never retries a failed
+conversion or switches codecs.
+
+### Migrating from 0.4.2
+
+| Input | 0.4.2 | 0.4.3 default |
+| --- | --- | --- |
+| `json=1e-7` | `1e-7` | `1e-07`. Python's float formatting can change the bytes of a finite number. |
+| `NaN`, `Infinity`, `-Infinity` in requests | `null` | `null`, also in arrays and objects |
+| `datetime`, `date`, naive `time`, `UUID` | ISO date/time strings and canonical UUID strings | Same for ordinary values, including `+00:00` for UTC. `datetime.isoformat()` also preserves offset seconds previously rounded to minutes. |
+| Dataclass instance | Public instance attributes, or public declared fields for classes defining `__slots__` | Same selection. Uninitialized slots are skipped. |
+| Enum, tuple | Enum value, array | Same |
+| Tuple subclasses such as `NamedTuple`, non-enum float subclasses, subclasses of date/time types or UUID | `TypeError` | `TypeError` |
+| `2**64`, integers below `-2**63`, keys other than plain `str` (including `StrEnum`), unpaired surrogates in requests | `TypeError` | `TypeError` |
+| Unicode strings | Compact UTF-8 | Compact UTF-8 |
+| Malformed JSON, invalid UTF-8, BOM, unpaired surrogates, non-finite numbers or `1e400` in responses | `orjson.JSONDecodeError` | `json.JSONDecodeError` |
+| Large response integers | Exact within the supported 64-bit range. Larger values could lose precision as floats. | Python integers up to the interpreter's configured decimal digit limit. Exceeding it raises `json.JSONDecodeError`. |
+
+For ordinary dataclasses, public attributes added after construction are
+included. A class default that was never assigned to the instance is omitted.
+`repr=False` does not exclude an assigned attribute from JSON. Build an
+explicit dictionary of allowed fields when the object holds sensitive data.
+
+Catch `json.JSONDecodeError` for the default decoder. The maximum nesting
+depth now depends on the interpreter and its JSON scanner. Deep documents
+accepted in 0.4.2 can fail on CPython 3.11. If your application depends on a
+specific nesting limit, select a codec that supports it.
+
+Sign `request.content` after building the request. If the
+server requires a specific byte representation, supply a compatible codec or
+send pre-encoded `content=` with an explicit `Content-Type: application/json`.
+
 ## Body Conflict Matrix
 
 | Input | Body |
 | --- | --- |
 | No body or `json=None`, `data=None`, `content=None` | No request body. |
-| `json=` | JSON via `orjson`, including `False`, `0`, `{}` and `[]`. Sets `application/json` unless overridden. |
+| `json=` | JSON via the client's codec, including `False`, `0`, `{}` and `[]`. Sets `application/json` unless overridden. |
 | `content=` | Buffered bytes or UTF-8 text, a binary file, a bytes-like stream or a zero-argument factory. Async streams require `AsyncClient`. |
 | `data={}` or `data=[]` | Empty form body. Iterators of body chunks are unsupported here. |
 | `files={}` or `files=[]` | Empty multipart body. |

@@ -61,8 +61,8 @@ exact raw query. Leave transport-managed headers, including `Host`,
 | `response.headers[name]` | Ordinary lookup returns the last value. Use `get_list(name)` for all values. Recover original response header octets with Latin-1 encoding if needed. |
 | `response.url`, `response.elapsed` | URL is a string and elapsed time is a float in seconds. |
 | `default_encoding=` or `response.encoding = ...` | Decode `response.content` with the required codec or pass `encoding=` to the text/line stream iterator. |
-| Custom JSON decoding or serialization | FogHTTP uses `orjson`. For decoder options, pass `response.content` to your parser. For custom encoding, send serialized bytes with `content=` and an explicit JSON content type. |
-| Non-finite JSON floats | HTTPX rejects them in request JSON and accepts them when parsing a response. FogHTTP sends them as `null` and rejects them in incoming JSON. |
+| Custom JSON decoding or serialization | Pass a [JSONCodec](./typing.md#jsoncodec) to `Client(json_codec=...)` or `AsyncClient(json_codec=...)`. For a single request, use pre-encoded `content=` with an explicit JSON content type or parse `response.content` directly. |
+| Non-finite JSON floats | HTTPX rejects them in request JSON and accepts them when parsing a response. The [FogHTTP default codec](./request-builder.md#json-codecs) sends them as `null` and rejects them in incoming JSON with `json.JSONDecodeError`. |
 
 Catch `foghttp.FogHTTPError` for library failures, `RequestError` for transport
 failures, and `HTTPStatusError` for HTTP status errors. The latter carries

@@ -3,7 +3,7 @@ __all__ = ("ClientConfig",)
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .. import opentelemetry, telemetry, timeouts
+from .. import _json, opentelemetry, telemetry, timeouts, types
 from ..lifecycle_debug import AsyncLifecycleDebugConfig
 from ..limits import Limits
 from ..policy import RetryPolicy, SSRFPolicy, TransportPolicyHooks
@@ -45,6 +45,7 @@ class ClientConfig:
     telemetry: telemetry.TelemetryConfig | None
     lifecycle_debug: AsyncLifecycleDebugConfig | None
     request_defaults: RequestBuildDefaults
+    json_codec: types.JSONCodec = field(repr=False)
     auth: AuthConfig | None = field(default=None, repr=False)
     auto_accept_encoding: bool = False
     tracing: opentelemetry.OpenTelemetryTracing | None = None
@@ -87,6 +88,7 @@ class ClientConfig:
             tracing=options.tracing,
             lifecycle_debug=options.lifecycle_debug,
             auth=normalize_auth(options.auth),
+            json_codec=_json if options.json_codec is None else options.json_codec,
             auto_accept_encoding=options.auto_accept_encoding,
             request_defaults=(
                 DEFAULT_REQUEST_BUILD_DEFAULTS

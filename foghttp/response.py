@@ -1,10 +1,10 @@
 __all__ = ("Response",)
 
 from dataclasses import dataclass, field
+from inspect import isasyncgen, isawaitable, iscoroutine
 from typing import TYPE_CHECKING, Any
 
-import orjson
-
+from . import _json
 from ._redaction import redact_url
 from ._response.encoding import response_encoding
 from ._response.status import (
@@ -34,6 +34,7 @@ class Response:
     http_version: str
     elapsed: float
     history: tuple["Response", ...] = ()
+    _json_decoder: _json.JSONDecoder = field(default=_json.decode, kw_only=True, repr=False, compare=False)
     _retry_trace: "RetryTrace | None" = field(
         default=None,
         init=False,
@@ -87,7 +88,13 @@ class Response:
         return response_encoding(self.headers, self.content)
 
     def json(self) -> Any:
-        return orjson.loads(self.content)
+        value = self._json_decoder(self.content)
+        if self._json_decoder is not _json.decode and (isawaitable(value) or isasyncgen(value)):
+            if iscoroutine(value):
+                value.close()
+            msg = "json_codec.decode() must be synchronous"
+            raise TypeError(msg)
+        return value
 
     def raise_for_status(self) -> None:
         if self.is_error:
