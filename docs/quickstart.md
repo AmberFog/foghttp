@@ -6,7 +6,7 @@
 python -m pip install foghttp
 ```
 
-These docs cover FogHTTP 0.4.2 on GIL-enabled CPython 3.11 through 3.15.
+These docs cover FogHTTP 0.4.3 on GIL-enabled CPython 3.11 through 3.15.
 Pip installs the latest compatible published release. The examples below
 call `httpbin.org`, which echoes what it receives.
 

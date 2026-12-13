@@ -6,7 +6,7 @@ existing client.
 
 ## Compatibility Policy
 
-Before 0.5.0, public interfaces can change between releases. The 0.4.2
+Before 0.5.0, public interfaces can change between releases. The 0.4.3
 wheel matrix covers GIL-enabled CPython 3.11 through 3.15. Linux aarch64
 is cross-built and ABI-audited. The Linux binary dependency floor is glibc
 2.17 on CPython 3.11–3.14 and 2.39 on 3.15. Free-threaded CPython needs a

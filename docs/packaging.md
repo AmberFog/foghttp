@@ -1,9 +1,8 @@
 # Packaging And Python Compatibility
 
-FogHTTP 0.4.2 targets **GIL-enabled CPython 3.11 through 3.15**. The native
+FogHTTP 0.4.3 targets **GIL-enabled CPython 3.11 through 3.15**. The native
 extension uses the Python 3.11 stable ABI (`cp311-abi3`), so each platform
-gets one wheel shared by all five Python versions. The previous 0.4.1 release
-was validated through Python 3.14.
+gets one wheel shared by all five Python versions.
 
 ## Release Matrix
 
