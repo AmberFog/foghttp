@@ -1,7 +1,8 @@
 __all__ = ("RetryTestServer", "start_retry_test_server")
 
+from contextlib import suppress
 from dataclasses import dataclass
-from socket import socket
+from socket import SHUT_WR, socket
 from socketserver import BaseRequestHandler, ThreadingTCPServer
 import threading
 import time
@@ -287,7 +288,25 @@ def _handle_early_request(
         )
         state.record_upload_event("early_status")
         connection.sendall(response)
+        _drain_early_upload(connection)
     return True
+
+
+def _drain_early_upload(connection: socket) -> None:
+    # Closing with upload bytes in flight can reset the connection before the client reads the 503.
+    with suppress(OSError):
+        connection.shutdown(SHUT_WR)
+        deadline = time.monotonic() + SOCKET_TIMEOUT
+        remaining = MAX_REQUEST_BODY_SIZE
+        while remaining:
+            timeout = deadline - time.monotonic()
+            if timeout <= 0:
+                return
+            connection.settimeout(timeout)
+            chunk = connection.recv(min(SOCKET_READ_SIZE, remaining))
+            if not chunk:
+                return
+            remaining -= len(chunk)
 
 
 def _read_parsed_request_head(
