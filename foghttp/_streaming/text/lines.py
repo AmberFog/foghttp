@@ -5,8 +5,9 @@ __all__ = (
     "validate_max_line_chars",
 )
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
+from itertools import chain
 import re
 
 from ...errors import ResponseError
@@ -16,6 +17,10 @@ from .iterators import CloseStream, close_async_iterator, close_iterator, closin
 DEFAULT_MAX_STREAM_LINE_CHARS = 1024 * 1024
 MAX_LINE_CHARS_INVALID = "max_line_chars must be greater than 0 or None"
 _LINE_BREAK_PATTERN = re.compile(r"\r\n|\r|\n")
+# Bound the temporary list even when the transport delivers many short lines at once.
+_SHORT_CHUNK_CHARS = 1024
+_WINDOW_CHARS = 4096
+_MAX_WINDOW_LINES = 128
 
 
 def iter_lines(
@@ -61,8 +66,49 @@ class _LineSplitter:
 
     def feed(self, text: str) -> Iterator[str]:
         if not text:
-            return
+            return iter(())
 
+        limit = self.max_line_chars
+        # Scan incrementally when a line within this chunk could exceed the limit.
+        if self._deferred_cr or (limit is not None and len(text) > limit) or "\r" in text:
+            return self._scan_lines(text)
+        if "\n" not in text:
+            self._append_segment(text)
+            return iter(())
+        if self._pending_chars + len(text) <= _SHORT_CHUNK_CHARS:
+            return self._split_short(text)
+        return chain.from_iterable(self._lf_batches(text))
+
+    def flush(self) -> Iterator[str]:
+        if self._deferred_cr:
+            self._deferred_cr = False
+            yield self._take_line()
+        if self._pending_parts:
+            yield self._take_line()
+
+    def _split_short(self, text: str) -> Iterator[str]:
+        lines = text.split("\n")
+        tail = lines.pop()
+        if self._pending_parts:
+            self._append_segment(lines[0])
+            lines[0] = self._take_line()
+        self._append_segment(tail)
+        return iter(lines)
+
+    def _lf_batches(self, text: str) -> Iterator[Iterable[str]]:
+        start = 0
+        while (end := text.find("\n", start)) >= 0:
+            stop = min(start + _WINDOW_CHARS, len(text))
+            if self._pending_parts or end >= stop:
+                self._append_segment(text[start:end])
+                start = end + 1
+                yield self.flush()
+            else:
+                start, batch = _split_window(text, start, stop)
+                yield batch
+        self._append_segment(text[start:])
+
+    def _scan_lines(self, text: str) -> Iterator[str]:
         text_start = 0
         if self._deferred_cr:
             self._deferred_cr = False
@@ -80,13 +126,6 @@ class _LineSplitter:
         if scan_end < len(text):
             self._deferred_cr = True
 
-    def flush(self) -> Iterator[str]:
-        if self._deferred_cr:
-            self._deferred_cr = False
-            yield self._take_line()
-        if self._pending_parts:
-            yield self._take_line()
-
     def _append_segment(self, segment: str) -> None:
         if not segment:
             return
@@ -100,6 +139,13 @@ class _LineSplitter:
         self._pending_parts.clear()
         self._pending_chars = 0
         return line
+
+
+def _split_window(text: str, start: int, stop: int) -> tuple[int, Iterator[str]]:
+    # At least one LF is inside the window. Resume after its last consumed LF.
+    lines = text[start:stop].split("\n", _MAX_WINDOW_LINES)
+    tail = lines.pop()
+    return stop - len(tail), iter(lines)
 
 
 def validate_max_line_chars(max_line_chars: int | None) -> int | None:
