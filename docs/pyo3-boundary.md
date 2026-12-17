@@ -13,6 +13,11 @@ in [src/py/client](../src/py/client/). The public client contract is in
 | Completing or cancelling an asyncio future | Create it on its owning loop. From a Tokio worker, schedule delivery with `loop.call_soon_threadsafe(...)`. Use a single-winner state transition when close and completion race. |
 | Closing requests or streams | Collect active handles under the registry lock, release it, then abort tasks or schedule cancellation. Finish permits and counters once. |
 
+If callback submission raises `RuntimeError` after the owning loop closes,
+discard the notification only for an already cancelled future. Report other
+delivery failures through `sys.unraisablehook`. Check the loop and future
+only on the error path, outside Rust locks.
+
 ## Core Error Boundary
 
 `src/core` returns Rust errors. Header validation retains the concrete
@@ -35,6 +40,35 @@ Waiting for a slot, decoding additional layers and raw-deflate fallback all
 consume the original total deadline. Yield between steps and check before
 returning the result. Cancellation drops the task and its reservations.
 Individual codec calls cannot be interrupted. [Decoding limits and errors](./limitations.md#buffered-content-decoding)
+
+The decoding future returns `Pending` after each successful codec step,
+including the last one. Buffered async requests with a single gzip layer
+on a multi-worker runtime can wake themselves immediately between steps.
+This applies when the current request is the client's only active request
+at response headers and its submission was eligible for acceleration.
+
+Each submitting thread remembers one previous buffered async submission
+using weak references. If the previous submission used the same asyncio
+loop and its native request is still pending, the current submission and
+its immediate successor on that loop use ordinary scheduling. The native
+request can finish before the loop delivers the result to the Python future.
+This also covers separate clients and runtimes sharing a loop.
+The hint expires after one successor unless a new overlap occurs. Changing
+loops or processes starts a new history. Loops without weak reference
+support use ordinary scheduling.
+
+After each step, an accelerated decoder checks how many buffered decoders hold slots on its
+runtime, across all clients and codecs. If it sees another decoder, it uses
+`yield_now` from that step through the end of the body.
+
+The count is a scheduling hint. A brief overlap can go unnoticed. Waiting
+requests and bodies that bypass decoding do not count. Dropping the decoder
+permit decrements the count before returning the slot, including on cancellation.
+
+During acceleration, every fourth step and the final step use `yield_now` to give the
+runtime opportunities to service I/O and timers. Other buffered requests
+use `yield_now` after every step. Work per step and streaming reads are
+unchanged.
 
 ## Upload Byte Ownership
 

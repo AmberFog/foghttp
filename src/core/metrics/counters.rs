@@ -29,6 +29,10 @@ impl Metrics {
         self.active_requests.fetch_sub(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn active_requests(&self) -> usize {
+        self.active_requests.load(Ordering::Relaxed)
+    }
+
     pub fn pending_request_registered(&self) {
         let current = self.pending_requests.fetch_add(1, Ordering::AcqRel) + 1;
         update_atomic_usize_max(&self.peak_pending_requests, current);
@@ -155,7 +159,7 @@ impl Metrics {
 
     pub fn snapshot(&self) -> MetricsSnapshot {
         MetricsSnapshot {
-            active_requests: self.active_requests.load(Ordering::Relaxed),
+            active_requests: self.active_requests(),
             pending_requests: self.pending_requests.load(Ordering::Acquire),
             peak_pending_requests: self.peak_pending_requests.load(Ordering::Relaxed),
             total_requests: self.total_requests.load(Ordering::Relaxed),

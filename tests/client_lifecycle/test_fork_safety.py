@@ -19,9 +19,34 @@ from .fork_actions import (
     stream_with_async_client,
     stream_with_sync_client,
 )
+from .shared_runtime_probe import SHARED_WORKERS_ENV
 
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "fork"), reason="os.fork is unavailable")
+
+
+def test_forked_process_reads_its_own_shared_worker_limit(sync_http_server: str) -> None:
+    def request_in_child() -> None:
+        os.environ[SHARED_WORKERS_ENV] = "0"
+        with foghttp.Client(runtime="shared") as child:
+            try:
+                child.get(sync_http_server)
+            except foghttp.ConfigurationError as exc:
+                if SHARED_WORKERS_ENV not in str(exc):
+                    raise
+            else:
+                msg = f"forked client accepted {SHARED_WORKERS_ENV}=0"
+                raise AssertionError(msg)
+
+            os.environ[SHARED_WORKERS_ENV] = "2"
+            request_with_sync_client(child, sync_http_server)
+
+    with foghttp.Client(runtime="shared") as parent:
+        request_with_sync_client(parent, sync_http_server)
+        result = run_in_fork(request_in_child)
+        assert result.ok, result.message
+        assert result.exit_status == 0
+        request_with_sync_client(parent, sync_http_server)
 
 
 @pytest.mark.parametrize("runtime", ["shared", "dedicated"])

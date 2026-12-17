@@ -2,6 +2,7 @@ use super::super::decode_response_body;
 use super::test_fixtures::gzip;
 use crate::core::metrics::Metrics;
 use crate::core::response::{response_body_decoding_plan, BufferedBodyBudget, CollectedBody};
+use crate::py::client::runtime::BufferedDecoders;
 use crate::py::client::transport::context::RawResponseContext;
 use hyper::header::CONTENT_ENCODING;
 use hyper::HeaderMap;
@@ -30,7 +31,8 @@ fn identity_and_unknown_codings_preserve_opaque_body_without_codec_deadline_chec
             read_timeout: 0.0,
             max_response_body_size: Some(payload.len()),
             buffered_body_budget: budget,
-            buffered_decoders: Arc::new(tokio::sync::Semaphore::new(0)),
+            buffered_decoders: Arc::new(BufferedDecoders::new(0)),
+            decode_schedule: super::super::DecodeSchedule::Standard,
             origin: "http://collected.example",
             redirect_hop: 0,
             decode_checkpoint: None,
@@ -71,7 +73,8 @@ fn buffered_decoding_uses_total_without_restarting_network_read_timeout() {
         read_timeout: 0.0,
         max_response_body_size: Some(payload.len()),
         buffered_body_budget: budget,
-        buffered_decoders: Arc::new(tokio::sync::Semaphore::new(1)),
+        buffered_decoders: Arc::new(BufferedDecoders::new(1)),
+        decode_schedule: super::super::DecodeSchedule::Standard,
         origin: "http://collected.example",
         redirect_hop: 0,
         decode_checkpoint: None,

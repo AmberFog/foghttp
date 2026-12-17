@@ -6,7 +6,7 @@ use crate::core::telemetry::{with_request_telemetry, RequestTelemetry};
 use crate::errors::FogHttpError;
 use crate::messages::STREAM_REQUEST_TASK_START_FAILED;
 use crate::py::client::acquire::AcquireGate;
-use crate::py::client::future::{complete_python_stream_future, PythonFutureSetters};
+use crate::py::client::future::{complete_python_future, PythonFutureSetters};
 use crate::py::client::streams::{StreamDecodeOptions, StreamRegistry};
 use crate::py::client::transport::{send_stream_request, TransportClients, TransportRequest};
 use pyo3::prelude::*;
@@ -87,7 +87,7 @@ pub fn spawn_async_stream_request(
         if result.is_err() && task_completion.finish() {
             task_metrics.request_finished(true);
         }
-        complete_python_stream_future(&task_loop, &task_future, &task_future_setters, result);
+        complete_python_future(&task_loop, &task_future, &task_future_setters, result);
     });
 
     registry.insert(

@@ -3,6 +3,7 @@ use crate::core::metrics::Metrics;
 use crate::core::response::{response_body_decoding_plan, BufferedBodyBudget, CollectedBody};
 use crate::errors::FogHttpTimeoutError;
 use crate::messages::REQUEST_TOTAL_TIMEOUT;
+use crate::py::client::runtime::BufferedDecoders;
 use crate::py::client::transport::context::RawResponseContext;
 use flate2::{write::GzEncoder, Compression};
 use hyper::header::CONTENT_ENCODING;
@@ -36,7 +37,8 @@ fn expired_original_total_rejects_fully_collected_compressed_body_and_releases_b
         read_timeout: 10.0,
         max_response_body_size: Some(payload.len()),
         buffered_body_budget: budget,
-        buffered_decoders: Arc::new(tokio::sync::Semaphore::new(1)),
+        buffered_decoders: Arc::new(BufferedDecoders::new(1)),
+        decode_schedule: super::super::DecodeSchedule::Standard,
         origin: "http://collected.example",
         redirect_hop: 2,
         decode_checkpoint: None,

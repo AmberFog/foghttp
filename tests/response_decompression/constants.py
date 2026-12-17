@@ -7,6 +7,11 @@ __all__ = (
     "DECODED_TOO_LARGE_PATH",
     "DECOMPRESSED_BODY",
     "GZIP_ENCODING_PATH",
+    "GZIP_HIGH_RATIO_PATH",
+    "GZIP_INVALID_CRC_PATH",
+    "GZIP_REDIRECT_PATH",
+    "GZIP_TRUNCATED_PATH",
+    "INTEGRITY_BODY",
     "INVALID_GZIP_BODY",
     "INVALID_GZIP_PATH",
     "MULTIPLE_ENCODING_FIELDS_PATH",
@@ -29,6 +34,11 @@ DECODED_TOO_LARGE_BODY = b"x" * (DECODED_BODY_LIMIT + 1)
 DECODED_TOO_LARGE_PATH = "/encoded/decoded-too-large"
 DECOMPRESSED_BODY = b"foghttp compressed response payload"
 GZIP_ENCODING_PATH = "/encoded/gzip"
+GZIP_HIGH_RATIO_PATH = "/encoded/gzip-high-ratio"
+GZIP_INVALID_CRC_PATH = "/encoded/gzip-invalid-crc"
+GZIP_REDIRECT_PATH = "/encoded/gzip-redirect"
+GZIP_TRUNCATED_PATH = "/encoded/gzip-truncated"
+INTEGRITY_BODY = b"a" * (1024 * 1024)
 INVALID_GZIP_BODY = b"not a gzip stream"
 INVALID_GZIP_PATH = "/encoded/invalid-gzip"
 MULTIPLE_ENCODING_FIELDS_PATH = "/encoded/multiple-fields"

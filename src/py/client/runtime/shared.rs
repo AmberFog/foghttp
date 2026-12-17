@@ -1,4 +1,5 @@
-use super::{build_multi_thread_runtime, shared_runtime_workers, RuntimeResources};
+use super::workers::shared_runtime_workers;
+use super::{build_multi_thread_runtime, RuntimeResources};
 use crate::errors::FogHttpError;
 use crate::py::client::process::{current_process_id, ProcessId};
 use pyo3::exceptions::PyAttributeError;
@@ -59,8 +60,11 @@ pub(super) fn shared_runtime(py: Python<'_>) -> PyResult<Arc<RuntimeResources>> 
 }
 
 fn build_shared_runtime() -> PyResult<Arc<RuntimeResources>> {
-    let worker_threads = shared_runtime_workers();
+    let worker_threads = shared_runtime_workers()?;
     build_multi_thread_runtime(worker_threads)
         .map(RuntimeResources::new)
         .map(Arc::new)
 }
+
+#[cfg(test)]
+mod tests;
