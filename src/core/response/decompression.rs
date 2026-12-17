@@ -24,6 +24,10 @@ impl ResponseBodyDecodingPlan {
     pub fn is_decoding(&self) -> bool {
         matches!(self.plan, ContentCodingPlan::Decode(_))
     }
+
+    pub(crate) fn is_single_gzip(&self) -> bool {
+        matches!(&self.plan, ContentCodingPlan::Decode(codings) if codings.as_slice() == [ContentCoding::Gzip])
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

@@ -21,6 +21,7 @@ use crate::messages::REQUEST_TOTAL_TIMEOUT;
 use crate::py::client::acquire::{AcquireGate, AcquirePermit};
 use crate::py::client::auth::PythonAuth;
 use crate::py::client::policy_hooks::PythonPolicyHooks;
+use crate::py::client::runtime::BufferedDecoders;
 use crate::py::client::timeout_diagnostics::{
     remaining_duration, timeout_error, TimeoutContext, TimeoutPhase,
 };
@@ -158,7 +159,8 @@ pub struct TransportRequest {
     pub write_timeout: f64,
     pub max_response_body_size: Option<usize>,
     pub buffered_body_budget: BufferedBodyBudget,
-    pub buffered_decoders: Arc<tokio::sync::Semaphore>,
+    pub buffered_decoders: Arc<BufferedDecoders>,
+    pub(in crate::py::client) decode_schedule: super::DecodeSchedule,
     pub follow_redirects: bool,
     pub max_redirects: usize,
     pub retry_policy: Option<RetryPolicy>,
@@ -326,7 +328,8 @@ pub(super) struct RequestState {
     pub(super) write_timeout_secs: f64,
     pub(super) max_response_body_size: Option<usize>,
     pub(super) buffered_body_budget: BufferedBodyBudget,
-    pub(super) buffered_decoders: Arc<tokio::sync::Semaphore>,
+    pub(super) buffered_decoders: Arc<BufferedDecoders>,
+    decode_schedule: super::DecodeSchedule,
     retry_attempt: usize,
     completed_retries: usize,
     retry_trace: RetryTraceRecorder,
@@ -419,6 +422,7 @@ impl RequestState {
             max_response_body_size: self.max_response_body_size,
             buffered_body_budget: self.buffered_body_budget.clone(),
             buffered_decoders: Arc::clone(&self.buffered_decoders),
+            decode_schedule: self.decode_schedule,
             origin,
             redirect_hop,
             #[cfg(test)]
@@ -708,6 +712,7 @@ impl RequestState {
             max_response_body_size: parts.max_response_body_size,
             buffered_body_budget: parts.buffered_body_budget,
             buffered_decoders: parts.buffered_decoders,
+            decode_schedule: parts.decode_schedule,
             retry_attempt: 1,
             completed_retries: 0,
             retry_trace,

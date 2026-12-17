@@ -146,14 +146,10 @@ async fn send_request_attempts(
             }
         };
 
-        let mut raw = raw_response(
-            response,
-            request_info,
-            headers,
-            response_lifecycle,
-            state.response_context(started, &origin, redirect_hop),
-        )
-        .await?;
+        let mut context = state.response_context(started, &origin, redirect_hop);
+        context.decode_schedule = context.decode_schedule.for_response(metrics);
+        let mut raw =
+            raw_response(response, request_info, headers, response_lifecycle, context).await?;
         drop(permit);
 
         let Some(action) = redirect else {

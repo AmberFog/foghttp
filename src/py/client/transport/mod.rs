@@ -11,6 +11,7 @@ mod streaming;
 
 pub use buffered::send_request;
 pub use client::TransportClients;
+pub(super) use decoding::DecodeSchedule;
 pub use request::TransportRequest;
 pub use streaming::send_stream_request;
 

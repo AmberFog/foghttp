@@ -1,0 +1,4 @@
+# Older rustc can misalign Mach-O LINKEDIT when stripping debuginfo on macOS 27.
+# https://github.com/rust-lang/rust/issues/157750
+[target.'cfg(target_os = "macos")']
+rustflags = ["-Cstrip=none"]
