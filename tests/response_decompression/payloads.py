@@ -1,4 +1,5 @@
 __all__ = (
+    "GZIP_INTEGRITY_BODIES",
     "compressed_body",
     "gzip_body",
     "multiple_encoding_fields_body",
@@ -9,6 +10,7 @@ __all__ = (
 )
 
 import gzip
+from types import MappingProxyType
 import zlib
 
 from .constants import (
@@ -16,8 +18,24 @@ from .constants import (
     BROTLI_ENCODING_PATH,
     DECOMPRESSED_BODY,
     GZIP_ENCODING_PATH,
+    GZIP_HIGH_RATIO_PATH,
+    GZIP_INVALID_CRC_PATH,
+    GZIP_REDIRECT_PATH,
+    GZIP_TRUNCATED_PATH,
+    INTEGRITY_BODY,
     RAW_DEFLATE_ENCODING_PATH,
     ZLIB_DEFLATE_ENCODING_PATH,
+)
+
+
+_HIGH_RATIO_GZIP = gzip.compress(INTEGRITY_BODY, mtime=0)
+GZIP_INTEGRITY_BODIES = MappingProxyType(
+    {
+        GZIP_HIGH_RATIO_PATH: _HIGH_RATIO_GZIP,
+        GZIP_REDIRECT_PATH: _HIGH_RATIO_GZIP,
+        GZIP_INVALID_CRC_PATH: _HIGH_RATIO_GZIP[:-8] + bytes([_HIGH_RATIO_GZIP[-8] ^ 1]) + _HIGH_RATIO_GZIP[-7:],
+        GZIP_TRUNCATED_PATH: _HIGH_RATIO_GZIP[:-4],
+    },
 )
 
 

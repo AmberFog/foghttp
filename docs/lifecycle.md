@@ -64,14 +64,37 @@ empty origin and proxy registries.
 
 ## Runtime Ownership
 
-The default shared Tokio runtime starts on first use. Its worker count follows
-detected process parallelism up to 16, with a fallback of four. Closing one
-client leaves the shared workers available for the others.
+The default shared Tokio runtime starts when the first shared client needs
+its transport. Its worker count follows detected process parallelism up to
+16, with a fallback of four. Closing a client leaves the runtime available
+for other sync and async clients in the process.
+
+Set `FOGHTTP_SHARED_RUNTIME_WORKERS` before starting the process to override
+that count, for example `FOGHTTP_SHARED_RUNTIME_WORKERS=4 python app.py`.
+Use an integer from 1 to 32 in ASCII digits, without signs or whitespace.
+This setting also determines how many [buffered decoders](./timeouts.md#buffered-body-limit)
+can be active across all clients sharing the runtime. Values above 16 can
+increase CPU and memory use beyond the automatic limit.
+
+When tuning this setting, measure both throughput and latency for small
+requests alongside large responses. Each client keeps its own
+[request limits](./timeouts.md#pool-timeout). When the pending queue is full,
+any further request that needs to wait fails immediately with `PoolTimeout`.
+Check `client.dump_pool_diagnostics()` and bound the number of requests your
+application submits concurrently.
+
+FogHTTP reads this variable when creating the shared runtime, regardless
+of `trust_env`. An invalid value raises `ConfigurationError` on first transport
+use. You can correct the value and retry. Once the runtime starts, changes
+have no effect in that process, even after all clients close. A new client
+after `fork()` uses the child process's setting.
 
 Use `Client(runtime="dedicated", runtime_workers=4)` for an isolated runtime
 with four workers. When `runtime` is omitted, setting `runtime_workers` or
-`FOGHTTP_RUNTIME_WORKERS` selects a dedicated runtime. An explicit
-`runtime="shared"` uses the shared sizing policy.
+`FOGHTTP_RUNTIME_WORKERS` selects a dedicated runtime, even if the shared
+variable is set. Dedicated runtimes ignore `FOGHTTP_SHARED_RUNTIME_WORKERS`.
+An explicit `runtime="shared"` ignores `FOGHTTP_RUNTIME_WORKERS` and cannot
+be combined with `runtime_workers`.
 
 After `fork()`, construct a new client in the child, even if the parent client
 has never sent a request. Inherited clients reject transport and diagnostic

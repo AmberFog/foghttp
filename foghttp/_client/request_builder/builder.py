@@ -1,9 +1,11 @@
 __all__ = ("RequestBuilder",)
 
+from ... import _json
 from ..._auth_headers import AuthHeaderProvenance
 from ...body import encode_body
 from ...headers import Headers
 from ...request import Request
+from ...types import JSONCodec
 from .header_policy import validate_safe_request_headers
 from .merge import RequestMergeContract
 from .models import RequestBuildOptions
@@ -23,7 +25,7 @@ class RequestBuilder:
         self._merge_contract = merge_contract or RequestMergeContract()
         self._track_auth_header_provenance = track_auth_header_provenance
 
-    def build(self, options: RequestBuildOptions) -> Request:
+    def build(self, options: RequestBuildOptions, *, json_codec: JSONCodec = _json) -> Request:
         request_url = self._merge_contract.url(options.url, options.params)
         request_headers = Headers(options.headers)
         request_owned_names = (
@@ -48,6 +50,7 @@ class RequestBuilder:
             data=options.data,
             files=options.files,
             json=options.json,
+            json_codec=json_codec,
             headers=request.headers,
         )
         if body_checkpoint is None:

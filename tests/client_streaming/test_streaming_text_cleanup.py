@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator
 import traceback
 
 import pytest
@@ -141,8 +142,9 @@ async def test_async_success_cleanup_hook_error_still_closes_byte_source() -> No
 
 
 @pytest.mark.parametrize("lines", [False, True], ids=["text", "lines"])
-def test_sync_explicit_iterator_close_keeps_hook_error_and_closes_source(*, lines: bool) -> None:
-    source = ClosableByteIterator((b"alpha\n", b"unread"))
+@pytest.mark.parametrize("chunk", [b"alpha\n", b"alpha\n" * 1024], ids=["single-line", "multiple-windows"])
+def test_sync_explicit_iterator_close_keeps_hook_error_and_closes_source(chunk: bytes, *, lines: bool) -> None:
+    source = ClosableByteIterator((chunk, b"unread"))
     close_response = ResponseCloseRecorder(foghttp.TelemetryHookError())
     text = iter_text_chunks(source, encoding="utf-8", errors="strict", close=close_response)
     iterator = iter_lines(text, close=close_response) if lines else text
@@ -156,8 +158,9 @@ def test_sync_explicit_iterator_close_keeps_hook_error_and_closes_source(*, line
 
 
 @pytest.mark.parametrize("lines", [False, True], ids=["text", "lines"])
-async def test_async_explicit_iterator_close_keeps_hook_error_and_closes_source(*, lines: bool) -> None:
-    source = AsyncClosableByteIterator((b"alpha\n", b"unread"))
+@pytest.mark.parametrize("chunk", [b"alpha\n", b"alpha\n" * 1024], ids=["single-line", "multiple-windows"])
+async def test_async_explicit_iterator_close_keeps_hook_error_and_closes_source(chunk: bytes, *, lines: bool) -> None:
+    source = AsyncClosableByteIterator((chunk, b"unread"))
     close_response = ResponseCloseRecorder(foghttp.TelemetryHookError())
     text = aiter_text_chunks(source, encoding="utf-8", errors="strict", close=close_response)
     iterator = aiter_lines(text, close=close_response) if lines else text
@@ -185,6 +188,23 @@ async def test_async_text_cleanup_preserves_cancellation_identity() -> None:
 
     assert error.value is primary
     assert source.closed
+
+
+async def test_async_lines_cancellation_does_not_flush_deferred_cr() -> None:
+    primary = asyncio.CancelledError("cancelled while awaiting LF")
+    close_response = ResponseCloseRecorder(foghttp.TelemetryHookError())
+
+    async def source() -> AsyncIterator[str]:
+        yield "ok\npending\r"
+        raise primary
+
+    iterator = aiter_lines(source(), close=close_response)
+    assert await anext(iterator) == "ok"
+    with pytest.raises(asyncio.CancelledError) as error:
+        await anext(iterator)
+
+    assert error.value is primary
+    assert close_response.calls == [True]
 
 
 def test_sync_primary_error_does_not_hide_non_hook_cleanup_error() -> None:

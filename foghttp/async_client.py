@@ -52,7 +52,7 @@ from .stream_response.bindings import bind_stream_lifecycle_debug, bind_stream_t
 from .telemetry import TelemetryConfig, TelemetryRequestMode
 from .timeouts import Timeouts
 from .tls import TLSConfig
-from .types import AsyncMultipartFiles, HttpVersions, QueryParams, RequestData
+from .types import AsyncMultipartFiles, HttpVersions, JSONCodec, QueryParams, RequestData
 from .url import URL
 
 
@@ -65,6 +65,7 @@ class AsyncClient(ClientCore):
         base_url: str | URL | None = None,
         headers: HeaderSource = None,
         auth: Auth = None,
+        json_codec: JSONCodec | None = None,
         auto_accept_encoding: bool = False,
         params: QueryParams = None,
         limits: Limits | None = None,
@@ -90,6 +91,7 @@ class AsyncClient(ClientCore):
                 base_url=base_url,
                 headers=headers,
                 auth=auth,
+                json_codec=json_codec,
                 auto_accept_encoding=auto_accept_encoding,
                 params=params,
                 limits=limits,
@@ -428,6 +430,7 @@ class AsyncClient(ClientCore):
         return transport.RawAsyncTransport(
             self._raw_client,
             proxy_resolver=self._config.proxy_resolver,
+            json_decoder=self._config.json_codec.decode,
         )
 
     def _close(self, *, raise_strict_lifecycle_errors: bool) -> None:

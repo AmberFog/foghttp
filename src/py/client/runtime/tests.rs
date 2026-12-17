@@ -1,10 +1,11 @@
 use super::constants::{
     DEFAULT_RUNTIME_WORKER_CAP, MAX_RUNTIME_WORKERS, SHARED_RUNTIME_WORKER_FALLBACK,
 };
-use super::workers::resolve_runtime_workers;
-use super::{
-    parse_runtime_mode, shared_runtime_workers_from_parallelism, ClientRuntime, RuntimeMode,
+use super::workers::{
+    parse_shared_runtime_workers, resolve_runtime_workers, shared_runtime_workers_from_parallelism,
 };
+use super::{parse_runtime_mode, ClientRuntime, RuntimeMode};
+use std::ffi::OsStr;
 
 #[test]
 fn auto_workers_follow_small_active_request_limits() {
@@ -112,6 +113,44 @@ fn shared_runtime_rejects_explicit_workers() {
 }
 
 #[test]
+fn shared_worker_override_accepts_the_full_explicit_range() {
+    for (text, expected) in [("1", 1), ("003", 3), ("17", 17), ("32", 32)] {
+        assert_eq!(parse_shared_runtime_workers(OsStr::new(text)), Ok(expected));
+    }
+}
+
+#[test]
+fn shared_worker_override_rejects_malformed_and_out_of_range_values() {
+    for value in [
+        "",
+        "0",
+        "33",
+        "-1",
+        "+1",
+        " 1",
+        "1 ",
+        "1.0",
+        "１",
+        "18446744073709551616",
+    ] {
+        assert_eq!(
+            parse_shared_runtime_workers(OsStr::new(value)).unwrap_err(),
+            "FOGHTTP_SHARED_RUNTIME_WORKERS must be an integer between 1 and 32",
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_worker_override_rejects_non_unicode_without_echoing_it() {
+    use std::os::unix::ffi::OsStrExt;
+    assert_eq!(
+        parse_shared_runtime_workers(OsStr::from_bytes(b"bad\xff")).unwrap_err(),
+        "FOGHTTP_SHARED_RUNTIME_WORKERS must be an integer between 1 and 32",
+    );
+}
+
+#[test]
 fn shared_runtime_workers_use_parallelism_when_available() {
     assert_eq!(shared_runtime_workers_from_parallelism(Some(1)), 1);
     assert_eq!(shared_runtime_workers_from_parallelism(Some(4)), 4);
@@ -145,10 +184,16 @@ fn clients_on_shared_runtime_share_decoder_admission_and_close_does_not_reset_it
     let second_gate = second.buffered_decoders();
     assert!(Arc::ptr_eq(&first_gate, &second_gate));
     assert_eq!(first_gate.available_permits(), 2);
-    let held = first_gate.try_acquire().unwrap();
+    let held = first.runtime().block_on(first_gate.acquire());
     first.shutdown_background();
+    assert_eq!(second_gate.active(), 1);
     assert_eq!(second_gate.available_permits(), 1);
+    let other = second.runtime().block_on(second_gate.acquire());
+    assert_eq!(second_gate.active(), 2);
     drop(held);
+    assert_eq!(second_gate.active(), 1);
+    drop(other);
+    assert_eq!(second_gate.active(), 0);
     assert_eq!(second_gate.available_permits(), 2);
 }
 
@@ -165,6 +210,11 @@ fn dedicated_runtimes_have_independent_worker_sized_decoder_admission() {
         &first.buffered_decoders(),
         &second.buffered_decoders()
     ));
-    assert_eq!(first.buffered_decoders().available_permits(), 1);
-    assert_eq!(second.buffered_decoders().available_permits(), 2);
+    let first_gate = first.buffered_decoders();
+    let second_gate = second.buffered_decoders();
+    assert_eq!(first_gate.available_permits(), 1);
+    assert_eq!(second_gate.available_permits(), 2);
+    let _held = first.runtime().block_on(first_gate.acquire());
+    assert_eq!(first_gate.active(), 1);
+    assert_eq!(second_gate.active(), 0);
 }

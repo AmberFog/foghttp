@@ -1,9 +1,8 @@
 # Packaging And Python Compatibility
 
-FogHTTP 0.4.2 targets **GIL-enabled CPython 3.11 through 3.15**. The native
+FogHTTP 0.4.3 targets **GIL-enabled CPython 3.11 through 3.15**. The native
 extension uses the Python 3.11 stable ABI (`cp311-abi3`), so each platform
-gets one wheel shared by all five Python versions. The previous 0.4.1 release
-was validated through Python 3.14.
+gets one wheel shared by all five Python versions.
 
 ## Release Matrix
 
@@ -20,19 +19,12 @@ OS/architecture set is independent from the stable-ABI decision.
 
 ### Linux Dependency Floors
 
-FogHTTP's own wheels keep their `manylinux2014` tag (glibc 2.17). Runtime
-dependencies have their own platform requirements:
-
-| CPython | orjson constraint | Linux binary dependency floor |
-|---|---|---|
-| 3.11-3.14 | `>=3.11,<4` | glibc 2.17, unchanged |
-| 3.15 | `>=3.13,<4` | glibc 2.39 (`manylinux_2_39`) |
-
-These floors apply to both Linux architectures. Python 3.15's newer orjson
-wheels do not raise the floor for older interpreters. The chosen Python
-distribution can have additional OS requirements. A successful smoke on a
-modern runner is not native execution evidence for the oldest supported OS;
-binary dependency resolution at the declared floor is checked separately.
+FogHTTP targets `manylinux2014` (glibc 2.17) on both Linux architectures.
+The default JSON codec uses the standard library, so a base install on
+CPython 3.15 no longer needs the `orjson` wheel that required glibc 2.39.
+Your Python distribution, optional integrations and any custom JSON codec
+may have higher requirements. Check binary dependency resolution at the
+target glibc version separately from runtime tests on modern CI runners.
 
 ## Trade-offs
 
@@ -45,10 +37,11 @@ support matrix after the wheel and full test suite pass.
 Pull-request CI builds and audits the Linux x86_64 wheel with
 `abi3audit --strict`, then installs that artifact on each supported Python.
 Release repeats the audit on all five wheels and the install smoke on the
-native targets above. The smoke checks module origins, URL handling, example
-imports and sync/async requests to a local HTTP server. It uses binary
-dependencies resolved from package metadata. The full suites use `uv.lock`
-and `Cargo.lock`, with a 98% coverage floor on Python 3.14.
+native targets above. The smoke checks module origins, URL handling and
+example imports. It verifies that `orjson` is absent, then sends GET and JSON
+POST requests to a local server and decodes the JSON response with both
+clients. The full suites use `uv.lock` and `Cargo.lock`, with a 98% coverage
+floor on Python 3.14.
 
 ### Exact Candidate And Source Archive Gate
 

@@ -1,12 +1,22 @@
-__all__ = ("INVALID_DEFLATE_BODIES", "VALID_BUFFERED_BODIES", "integrity_limits")
+__all__ = ("GZIP_EXACT_LIMITS", "GZIP_FAILURES", "INVALID_DEFLATE_BODIES", "VALID_BUFFERED_BODIES", "integrity_limits")
+
+from dataclasses import replace
 
 import pytest
 
-from foghttp import Limits
+from foghttp import Limits, RequestError, ResponseBodyBudgetExceededError, ResponseBodyTooLargeError
 from tests.streaming_decompression.payloads import EncodedResponse
 
-from .constants import BROTLI_COMPRESSED_BODY, DECOMPRESSED_BODY
+from .constants import (
+    BROTLI_COMPRESSED_BODY,
+    DECOMPRESSED_BODY,
+    GZIP_HIGH_RATIO_PATH,
+    GZIP_INVALID_CRC_PATH,
+    GZIP_TRUNCATED_PATH,
+    INTEGRITY_BODY,
+)
 from .payloads import (
+    GZIP_INTEGRITY_BODIES,
     gzip_body,
     raw_deflate_body,
     stored_multiblock_raw_deflate_body,
@@ -15,7 +25,6 @@ from .payloads import (
 )
 
 
-INTEGRITY_BODY = b"a" * (1024 * 1024)
 ZLIB_BODY = zlib_deflate_body(INTEGRITY_BODY)
 RAW_BODY = raw_deflate_body(INTEGRITY_BODY)
 POLYGLOT_ZLIB_BODY, POLYGLOT_DECODED_BODY = zlib_raw_polyglot_body()
@@ -65,3 +74,39 @@ def integrity_limits() -> Limits:
         max_buffered_response_bytes=2 * len(INTEGRITY_BODY),
         max_idle_connections_per_host=1,
     )
+
+
+_GZIP_BUDGET = len(INTEGRITY_BODY) + len(GZIP_INTEGRITY_BODIES[GZIP_HIGH_RATIO_PATH])
+GZIP_EXACT_LIMITS = replace(integrity_limits(), max_buffered_response_bytes=_GZIP_BUDGET)
+GZIP_FAILURES = (
+    pytest.param(
+        GZIP_HIGH_RATIO_PATH,
+        replace(GZIP_EXACT_LIMITS, max_response_body_size=len(INTEGRITY_BODY) - 1),
+        ResponseBodyTooLargeError,
+        0,
+        id="body-one-byte-short",
+    ),
+    pytest.param(
+        GZIP_HIGH_RATIO_PATH,
+        replace(GZIP_EXACT_LIMITS, max_buffered_response_bytes=_GZIP_BUDGET - 1),
+        ResponseBodyBudgetExceededError,
+        1,
+        id="budget-one-byte-short",
+    ),
+    pytest.param(
+        GZIP_HIGH_RATIO_PATH,
+        replace(GZIP_EXACT_LIMITS, max_response_body_size=16384, max_buffered_response_bytes=6000),
+        ResponseBodyBudgetExceededError,
+        1,
+        id="budget-before-body",
+    ),
+    pytest.param(
+        GZIP_HIGH_RATIO_PATH,
+        replace(GZIP_EXACT_LIMITS, max_response_body_size=8192, max_buffered_response_bytes=8192),
+        ResponseBodyBudgetExceededError,
+        1,
+        id="equal-limits-include-encoded-bytes",
+    ),
+    pytest.param(GZIP_INVALID_CRC_PATH, GZIP_EXACT_LIMITS, RequestError, 0, id="invalid-crc"),
+    pytest.param(GZIP_TRUNCATED_PATH, GZIP_EXACT_LIMITS, RequestError, 0, id="truncated-trailer"),
+)

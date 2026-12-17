@@ -35,7 +35,7 @@ from .stream_response import StreamResponse
 from .stream_response.bindings import bind_stream_telemetry
 from .timeouts import Timeouts
 from .tls import TLSConfig
-from .types import HttpVersions, QueryParams, RequestData, SyncMultipartFiles
+from .types import HttpVersions, JSONCodec, QueryParams, RequestData, SyncMultipartFiles
 from .url import URL
 
 
@@ -52,6 +52,7 @@ class Client(ClientCore):
         base_url: str | URL | None = None,
         headers: HeaderSource = None,
         auth: Auth = None,
+        json_codec: JSONCodec | None = None,
         auto_accept_encoding: bool = False,
         params: QueryParams = None,
         limits: Limits | None = None,
@@ -77,6 +78,7 @@ class Client(ClientCore):
                     base_url=base_url,
                     headers=headers,
                     auth=auth,
+                    json_codec=json_codec,
                     auto_accept_encoding=auto_accept_encoding,
                     params=params,
                     limits=limits,
@@ -546,7 +548,11 @@ class Client(ClientCore):
             return self._raw_client_locked()
 
     def _create_transport(self) -> transport.SyncTransport:
-        return transport.RawSyncTransport(self._sync_send_raw_client, proxy_resolver=self._config.proxy_resolver)
+        return transport.RawSyncTransport(
+            self._sync_send_raw_client,
+            proxy_resolver=self._config.proxy_resolver,
+            json_decoder=self._config.json_codec.decode,
+        )
 
     def _finish_sync_send(self, token: object) -> None:
         with self._lifecycle_condition:

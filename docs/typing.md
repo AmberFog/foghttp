@@ -31,6 +31,53 @@ The streaming protocols describe an already-entered response. The context
 manager returned by `Client.stream()` or `AsyncClient.stream()` remains the
 owner of response-body cleanup. See [Response streaming](./streaming.md).
 
+## JSONCodec
+
+`foghttp.JSONCodec` is a structural protocol. Both clients accept an instance
+or module with synchronous `encode(value: object, /) -> bytes` and
+`decode(data: bytes, /) -> Any` methods. Inheritance is optional.
+
+```python
+import json
+import foghttp
+
+
+class SortedJSON:
+    def encode(self, value: object) -> bytes:
+        return json.dumps(value, sort_keys=True, allow_nan=False).encode("utf-8")
+
+    def decode(self, data: bytes) -> object:
+        return json.loads(data.decode("utf-8"))
+
+
+codec: foghttp.JSONCodec = SortedJSON()
+with foghttp.Client(json_codec=codec) as client:
+    request = client.build_request("POST", "https://api.example.com", json={"z": 1, "a": 2})
+    assert request.content == b'{"a": 2, "z": 1}'
+```
+
+The codec controls validation and number handling. This example rejects
+non-finite numbers on output and uses Python's default parsing rules on input.
+See [the built-in codec](./request-builder.md#json-codecs) for the stricter
+default and migration notes.
+
+If your application installs `msgspec`, you can pass its JSON module directly.
+
+```python
+import foghttp
+import msgspec
+
+with foghttp.Client(json_codec=msgspec.json) as client:
+    response = client.post("https://api.example.com/items", json={"id": 42})
+
+item = response.json()
+```
+
+FogHTTP checks for both methods when constructing the client and rejects
+non-byte encoded bodies before sending. Both methods run in the calling
+thread. With `AsyncClient`, expensive conversions can block the event loop.
+Choose a codec that supports the client's concurrency model.
+
 ## Hook And Policy Contracts
 
 FogHTTP's stable callback surfaces are available at the package root:

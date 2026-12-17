@@ -8,7 +8,10 @@ __all__ = (
 import time
 import typing
 
-from .. import stream_response as stream_response_models
+from .. import (
+    _json,
+    stream_response as stream_response_models,
+)
 from ..request import Request
 from ..response import Response
 from ..timeouts import Timeouts
@@ -63,7 +66,14 @@ class AsyncTransport(typing.Protocol):
 
 
 class RawSyncTransport:
-    def __init__(self, raw_client_provider: RawClientProvider, *, proxy_resolver: ProxyResolver) -> None:
+    def __init__(
+        self,
+        raw_client_provider: RawClientProvider,
+        *,
+        proxy_resolver: ProxyResolver,
+        json_decoder: _json.JSONDecoder = _json.decode,
+    ) -> None:
+        self._json_decoder = json_decoder
         self._raw_client_provider = raw_client_provider
         self._proxy_resolver = proxy_resolver
 
@@ -86,7 +96,12 @@ class RawSyncTransport:
             request=raw_request,
             telemetry_request_id=current_native_request_id(),
         )
-        return response_from_raw(raw=raw, started=started, extensions=request.extensions)
+        return response_from_raw(
+            raw=raw,
+            started=started,
+            extensions=request.extensions,
+            json_decoder=self._json_decoder,
+        )
 
     def stream(
         self,
@@ -109,11 +124,23 @@ class RawSyncTransport:
             telemetry_request_id=current_native_request_id(),
             decode_content=decode_content,
         )
-        return stream_response_from_raw(raw=raw, started=started, extensions=request.extensions)
+        return stream_response_from_raw(
+            raw=raw,
+            started=started,
+            extensions=request.extensions,
+            json_decoder=self._json_decoder,
+        )
 
 
 class RawAsyncTransport:
-    def __init__(self, raw_client_provider: RawClientProvider, *, proxy_resolver: ProxyResolver) -> None:
+    def __init__(
+        self,
+        raw_client_provider: RawClientProvider,
+        *,
+        proxy_resolver: ProxyResolver,
+        json_decoder: _json.JSONDecoder = _json.decode,
+    ) -> None:
+        self._json_decoder = json_decoder
         self._raw_client_provider = raw_client_provider
         self._proxy_resolver = proxy_resolver
 
@@ -136,7 +163,12 @@ class RawAsyncTransport:
             request=raw_request,
             telemetry_request_id=current_native_request_id(),
         )
-        return response_from_raw(raw=raw, started=started, extensions=request.extensions)
+        return response_from_raw(
+            raw=raw,
+            started=started,
+            extensions=request.extensions,
+            json_decoder=self._json_decoder,
+        )
 
     async def stream(
         self,
@@ -159,4 +191,9 @@ class RawAsyncTransport:
             telemetry_request_id=current_native_request_id(),
             decode_content=decode_content,
         )
-        return async_stream_response_from_raw(raw=raw, started=started, extensions=request.extensions)
+        return async_stream_response_from_raw(
+            raw=raw,
+            started=started,
+            extensions=request.extensions,
+            json_decoder=self._json_decoder,
+        )

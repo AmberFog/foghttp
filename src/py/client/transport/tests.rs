@@ -13,6 +13,7 @@ use crate::errors::{
 use crate::messages::{
     NON_REPLAYABLE_REQUEST_BODY_REDIRECT, PROXY_REDIRECT_POLICY_RECOMPUTE_UNSUPPORTED,
 };
+use crate::py::client::runtime::BufferedDecoders;
 use hyper::StatusCode;
 use pyo3::prelude::*;
 use std::sync::{Arc, Once};
@@ -223,6 +224,22 @@ fn environment_proxy_blocks_cross_origin_redirect_until_per_hop_decisions_exist(
         .contains(PROXY_REDIRECT_POLICY_RECOMPUTE_UNSUPPORTED));
 }
 
+#[test]
+fn response_context_preserves_the_request_decode_schedule() {
+    use super::DecodeSchedule::{HybridGzip, Standard};
+
+    for schedule in [Standard, HybridGzip] {
+        let mut request = transport_request(None, true);
+        request.decode_schedule = schedule;
+        let state = RequestState::try_from(request).unwrap();
+        let context = state.response_context(std::time::Instant::now(), INITIAL_URL, 0);
+        assert!(matches!(
+            (schedule, context.decode_schedule),
+            (Standard, Standard) | (HybridGzip, HybridGzip)
+        ));
+    }
+}
+
 fn request_state(body: Option<Vec<u8>>, body_replayable: bool) -> RequestState {
     RequestState::try_from(transport_request(body, body_replayable)).expect("valid request state")
 }
@@ -245,7 +262,8 @@ fn transport_request(body: Option<Vec<u8>>, body_replayable: bool) -> TransportR
         write_timeout: WRITE_TIMEOUT,
         max_response_body_size: None,
         buffered_body_budget: BufferedBodyBudget::new(None, Arc::new(Metrics::default())),
-        buffered_decoders: Arc::new(tokio::sync::Semaphore::new(1)),
+        buffered_decoders: Arc::new(BufferedDecoders::new(1)),
+        decode_schedule: super::DecodeSchedule::Standard,
         follow_redirects: true,
         max_redirects: 20,
         retry_policy: None,

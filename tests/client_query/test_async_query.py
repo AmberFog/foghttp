@@ -1,7 +1,7 @@
+import json
 from urllib.parse import urlencode
 
 from faker import Faker
-import orjson
 import pytest
 
 import foghttp
@@ -15,21 +15,16 @@ from tests.client_telemetry.models import RecordingTelemetrySink
 from tests.redirect_helpers import SECURITY_HEADERS_PATH
 
 
-async def test_async_query_supports_json_body(
-    http_server: str,
-    faker: Faker,
-) -> None:
-    body = {"filter": faker.sentence()}
-
+async def test_async_query_supports_json_body(http_server: str) -> None:
     async with foghttp.AsyncClient() as client:
         response = await client.query(
             f"{http_server}{SECURITY_HEADERS_PATH}",
-            json=body,
+            json={"filter": "active", "page": 2},
         )
 
     assert_query_echo(
         response,
-        body=orjson.dumps(body).decode(),
+        body='{"filter":"active","page":2}',
         content_type="application/json",
     )
 
@@ -153,7 +148,7 @@ async def test_async_query_works_with_stream_api(http_server: str, faker: Faker)
             content=body,
         ) as response,
     ):
-        payload = orjson.loads(b"".join([chunk async for chunk in response.aiter_bytes()]))
+        payload = json.loads(b"".join([chunk async for chunk in response.aiter_bytes()]))
 
     assert response.request.method == QUERY
     assert payload["request_line"] == f"{QUERY} /final HTTP/1.1"

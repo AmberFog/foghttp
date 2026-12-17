@@ -1,4 +1,5 @@
 use super::active::{ActiveAsyncRequest, RequestCompletion};
+use super::burst;
 use super::callback::PythonFutureCancellation;
 use super::registry::AsyncRequestRegistry;
 use crate::core::metrics::Metrics;
@@ -34,7 +35,7 @@ pub fn spawn_async_request(
         pool_timeout,
         telemetry,
         future_setters,
-        request,
+        mut request,
     } = spawn;
     let loop_ = py
         .import("asyncio")?
@@ -43,6 +44,8 @@ pub fn spawn_async_request(
     let future = loop_.bind(py).call_method0("create_future")?.unbind();
     let request_id = registry.next_request_id();
     let completion = RequestCompletion::default();
+    request.decode_schedule =
+        burst::for_submission(loop_.bind(py), &completion, request.decode_schedule)?;
 
     let task_loop = loop_.clone_ref(py);
     let task_future = future.clone_ref(py);

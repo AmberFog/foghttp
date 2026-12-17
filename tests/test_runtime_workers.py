@@ -1,5 +1,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import subprocess
+import sys
 import threading
 import warnings
 
@@ -12,6 +14,18 @@ from foghttp.status_codes.success import OK
 
 SHARED_RUNTIME_CLIENT_COUNT = 3
 CONCURRENT_SHARED_RUNTIME_CLIENT_COUNT = 4
+
+
+@pytest.mark.parametrize("scenario", ["lifecycle", "async-first", "selection"])
+def test_shared_runtime_workers_in_fresh_process(sync_http_server: str, scenario: str) -> None:
+    result = subprocess.run(  # noqa: S603 - fixed test module with a bounded lifetime
+        [sys.executable, "-m", "tests.client_lifecycle.shared_runtime_probe", scenario, sync_http_server],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_client_accepts_explicit_runtime_workers() -> None:
