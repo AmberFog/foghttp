@@ -35,7 +35,8 @@ owner of response-body cleanup. See [Response streaming](./streaming.md).
 
 `foghttp.JSONCodec` is a structural protocol. Both clients accept an instance
 or module with synchronous `encode(value: object, /) -> bytes` and
-`decode(data: bytes, /) -> Any` methods. Inheritance is optional.
+`decode(data: bytes, /) -> Any` methods. Inheritance is optional. Explicit
+subclasses must implement both abstract methods before instantiation.
 
 ```python
 import json
@@ -56,10 +57,11 @@ with foghttp.Client(json_codec=codec) as client:
     assert request.content == b'{"a": 2, "z": 1}'
 ```
 
-The codec controls validation and number handling. This example rejects
-non-finite numbers on output and uses Python's default parsing rules on input.
-See [the built-in codec](./request-builder.md#json-codecs) for the stricter
-default and migration notes.
+The codec controls validation and number handling. `SortedJSON.encode()`
+rejects `float("nan")`. The default encoder writes `null` for this value.
+`SortedJSON.decode()` uses Python's default parsing rules and accepts `b"NaN"`.
+The default decoder rejects `b"NaN"`.
+Refer to [JSON codecs](./request-builder.md#json-codecs) for migration notes.
 
 If your application installs `msgspec`, you can pass its JSON module directly.
 
@@ -74,8 +76,15 @@ item = response.json()
 ```
 
 FogHTTP checks for both methods when constructing the client and rejects
-non-byte encoded bodies before sending. Both methods run in the calling
-thread. With `AsyncClient`, expensive conversions can block the event loop.
+non-byte encoded bodies before sending. If `decode()` returns an awaitable or
+an asynchronous generator, `response.json()` raises `TypeError`.
+
+Do not return a coroutine from `encode()` or `decode()`. FogHTTP raises
+`TypeError` and does not call `coroutine.close()`. Your codec must do the
+cleanup. Python can give a `RuntimeWarning` for an unawaited coroutine.
+
+Both methods run in the calling thread. With `AsyncClient`, expensive
+conversions can block the event loop.
 Choose a codec that supports the client's concurrency model.
 
 ## Hook And Policy Contracts

@@ -1,7 +1,6 @@
 __all__ = ("Response",)
 
 from dataclasses import dataclass, field
-from inspect import isasyncgen, isawaitable, iscoroutine
 from typing import TYPE_CHECKING, Any
 
 from . import _json
@@ -89,11 +88,8 @@ class Response:
 
     def json(self) -> Any:
         value = self._json_decoder(self.content)
-        if self._json_decoder is not _json.decode and (isawaitable(value) or isasyncgen(value)):
-            if iscoroutine(value):
-                value.close()
-            msg = "json_codec.decode() must be synchronous"
-            raise TypeError(msg)
+        if self._json_decoder is not _json.decode:
+            _json.validate_decoded(value)
         return value
 
     def raise_for_status(self) -> None:

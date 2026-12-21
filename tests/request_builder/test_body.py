@@ -1,9 +1,10 @@
+from collections.abc import ItemsView, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from enum import Enum, StrEnum
+from enum import Enum, IntEnum, StrEnum
 import io
 from types import new_class
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Self
 from uuid import UUID
 
 from faker import Faker
@@ -26,6 +27,55 @@ class ItemKey(StrEnum):
     NAME = "name"
 
 
+class ItemCode(StrEnum):
+    def __new__(cls, label: str, code: str) -> Self:
+        member = str.__new__(cls, label)
+        member._value_ = code
+        return member
+
+    ACTIVE = ("active", "a")
+
+
+class Priority(IntEnum):
+    HIGH = 1
+    __le__ = int.__ge__
+    __ge__ = int.__le__
+
+
+class MisleadingInt(IntEnum):
+    ABOVE_MAX = 2**64
+    BELOW_MIN = -(2**63) - 1
+
+    def __int__(self) -> int:
+        return 0
+
+    def __le__(self, other: int) -> bool:
+        return True
+
+    def __ge__(self, other: int) -> bool:
+        return True
+
+
+@dataclass
+class ItemMap(dict[str, object]):
+    number: int
+
+    def __post_init__(self) -> None:
+        self.update(x=float("nan"), number=self.number)
+
+    def items(self) -> ItemsView[str, object]:
+        return {"x": self["x"]}.items()
+
+
+class ItemList(list[int]):
+    def __iter__(self) -> Iterator[int]:
+        return reversed(self)
+
+
+class DisguisedList(list[int]):
+    __class__ = dict
+
+
 class ItemRecord(NamedTuple):
     name: str
     internal: str
@@ -42,6 +92,11 @@ class Item:
 @dataclass(slots=True)
 class SlottedItem(Item):
     count: int = 1
+
+
+@dataclass
+class ExtendedItem(SlottedItem):
+    label: str = "active"
 
 
 def test_json_body_adds_content_type_when_missing(faker: Faker) -> None:
@@ -86,6 +141,12 @@ def test_json_body_preserves_explicit_content_type(faker: Faker) -> None:
             id="numbers",
         ),
         pytest.param([float("nan"), float("inf"), -float("inf")], b"[null,null,null]", id="non-finite"),
+        pytest.param(ExtendedItem("Ada"), b'{"label":"active"}', id="inherited-slots"),
+        pytest.param([ItemCode.ACTIVE], b'["active"]', id="enum-with-distinct-string-payload"),
+        pytest.param([Priority.HIGH, True, False], b"[1,true,false]", id="reversed-comparisons"),
+        pytest.param(ItemList([1, 2]), b"[1,2]", id="list-subclass-storage"),
+        pytest.param(DisguisedList([1, 2]), b"[1,2]", id="list-reporting-dict-class"),
+        pytest.param(ItemMap(7), b'{"x":null,"number":7}', id="dict-subclass-storage"),
         pytest.param(
             datetime(2026, 1, 2, tzinfo=timezone(timedelta(seconds=82))),
             b'"2026-01-02T00:00:00+00:01:22"',
@@ -166,7 +227,19 @@ def test_json_rejects_scalar_subclasses(base: type, args: tuple[object, ...]) ->
 
 @pytest.mark.parametrize(
     "payload",
-    [object(), b"bytes", {1: "value"}, 2**64, "\ud800", {"list": [{None: 1}]}, [-(2**63) - 1], time(tzinfo=UTC)],
+    [
+        object(),
+        b"bytes",
+        {1: "value"},
+        2**64,
+        "\ud800",
+        {"list": [{None: 1}]},
+        [-(2**63) - 1],
+        time(tzinfo=UTC),
+        MisleadingInt.ABOVE_MAX,
+        MisleadingInt.BELOW_MIN,
+        ItemMap(2**64),
+    ],
 )
 async def test_json_body_rejects_invalid_values_with_type_error(payload: Any, faker: Faker) -> None:
     with foghttp.Client() as client, pytest.raises(TypeError):

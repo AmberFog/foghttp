@@ -155,12 +155,18 @@ through another client does not reapply that client's builder defaults.
 compatibility rules below. See [JSONCodec](./typing.md#jsoncodec) for a custom
 object and an example using `msgspec.json`.
 
-FogHTTP encodes `json=` once when building the request. Sending it through
-another client, retrying it or following a body-preserving redirect reuses
-the prepared bytes. The sending client supplies the decoder for the response
+If you use `json=None`, FogHTTP does not call `encode()` or prepare a JSON
+body. You can use `content=`, `data=` or `files=` for the request body.
+When FogHTTP prepares a body from `json=`, it calls `encode()` one time.
+If you send the request through another client, retry it or follow a redirect
+that preserves the body, FogHTTP reuses the prepared bytes.
+
+The sending client supplies the decoder for the response
 and for buffered redirect history, including history on streaming responses.
-Each `response.json()` call passes the original bytes to the decoder, even
-after the client closes. A manually constructed `Response` uses the default.
+Each call to `response.json()` gives the decoder `response.content`.
+You can also use `response.json()` after `client.close()` or `await client.aclose()`.
+A manually constructed `Response` uses the default.
+
 Custom codec errors propagate directly. FogHTTP never retries a failed
 conversion or switches codecs.
 
@@ -170,17 +176,24 @@ conversion or switches codecs.
 | --- | --- | --- |
 | `json=1e-7` | `1e-7` | `1e-07`. Python's float formatting can change the bytes of a finite number. |
 | `NaN`, `Infinity`, `-Infinity` in requests | `null` | `null`, also in arrays and objects |
-| `datetime`, `date`, naive `time`, `UUID` | ISO date/time strings and canonical UUID strings | Same for ordinary values, including `+00:00` for UTC. `datetime.isoformat()` also preserves offset seconds previously rounded to minutes. |
-| Dataclass instance | Public instance attributes, or public declared fields for classes defining `__slots__` | Same selection. Uninitialized slots are skipped. |
+| `datetime`, `date`, `time` with `tzinfo=None`, `UUID` | ISO date/time strings and canonical UUID strings | Same for ordinary values, including `+00:00` for UTC. `datetime.isoformat()` also preserves offset seconds previously rounded to minutes. |
+| Dataclass instance | Public entries in the instance's `__dict__`, or public declared fields if the class defines its own `__slots__` or the instance has no `__dict__` | Same selection. When the encoder selects declared fields, it uses `getattr()`. If attribute lookup raises `AttributeError`, the encoder does not include the field. |
 | Enum, tuple | Enum value, array | Same |
-| Tuple subclasses such as `NamedTuple`, non-enum float subclasses, subclasses of date/time types or UUID | `TypeError` | `TypeError` |
+| Subclasses of `tuple` (including `NamedTuple`), `float`, date/time types or `UUID` that are neither enums nor dataclasses | `TypeError` | `TypeError` |
 | `2**64`, integers below `-2**63`, keys other than plain `str` (including `StrEnum`), unpaired surrogates in requests | `TypeError` | `TypeError` |
 | Unicode strings | Compact UTF-8 | Compact UTF-8 |
 | Malformed JSON, invalid UTF-8, BOM, unpaired surrogates, non-finite numbers or `1e400` in responses | `orjson.JSONDecodeError` | `json.JSONDecodeError` |
 | Large response integers | Exact within the supported 64-bit range. Larger values could lose precision as floats. | Python integers up to the interpreter's configured decimal digit limit. Exceeding it raises `json.JSONDecodeError`. |
 
+Both versions serialize subclasses of `str`, `int`, `list` and `dict` using
+their built-in storage, even for dataclasses and enums with a different
+`.value`. Overriding `items()` or `__iter__()` does not filter the request
+body. Build a plain dictionary or list to send only selected entries.
+
 For ordinary dataclasses, public attributes added after construction are
 included. A class default that was never assigned to the instance is omitted.
+If a subclass has a `__dict__` and only inherits slots, fields stored in those
+slots are omitted. Pass an explicit dictionary to include them.
 `repr=False` does not exclude an assigned attribute from JSON. Build an
 explicit dictionary of allowed fields when the object holds sensitive data.
 
@@ -197,7 +210,7 @@ send pre-encoded `content=` with an explicit `Content-Type: application/json`.
 
 | Input | Body |
 | --- | --- |
-| No body or `json=None`, `data=None`, `content=None` | No request body. |
+| All four arguments (`json`, `data`, `content`, `files`) are omitted or set to `None` | No request body. |
 | `json=` | JSON via the client's codec, including `False`, `0`, `{}` and `[]`. Sets `application/json` unless overridden. |
 | `content=` | Buffered bytes or UTF-8 text, a binary file, a bytes-like stream or a zero-argument factory. Async streams require `AsyncClient`. |
 | `data={}` or `data=[]` | Empty form body. Iterators of body chunks are unsupported here. |

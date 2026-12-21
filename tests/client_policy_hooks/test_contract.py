@@ -54,8 +54,12 @@ def test_policy_hooks_reject_async_callable_objects() -> None:
         async def __call__(self, request: TransportPolicyRequest) -> None:
             del request
 
-    with pytest.raises(TypeError, match=r"before_send .* must be synchronous"):
-        TransportPolicyHooks(before_send=AsyncPolicyHook())
+    class WrappedHook:
+        __call__ = AsyncPolicyHook()
+
+    for hook in (AsyncPolicyHook(), WrappedHook()):
+        with pytest.raises(TypeError, match=r"before_send .* must be synchronous"):
+            TransportPolicyHooks(before_send=hook)
 
 
 def test_policy_hooks_reject_async_generator_functions() -> None:

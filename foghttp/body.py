@@ -2,7 +2,6 @@ __all__ = ("BodyParameter", "encode_body")
 
 from collections.abc import Mapping, MutableMapping, Sequence
 from enum import StrEnum
-from inspect import iscoroutine
 from typing import Any, TypeAlias, cast
 from urllib.parse import urlencode
 
@@ -90,8 +89,6 @@ def _encode_json_body(json: object, headers: MutableMapping[str, str], codec: JS
     body: object = codec.encode(json)
     # A proxy can spoof __class__ and pass isinstance without owning immutable bytes.
     if not issubclass(type(body), bytes):
-        if iscoroutine(body):
-            body.close()
         msg = "json_codec.encode() must return bytes"
         raise TypeError(msg)
     headers.setdefault(CONTENT_TYPE, JSON_CONTENT_TYPE)

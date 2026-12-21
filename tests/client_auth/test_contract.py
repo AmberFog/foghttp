@@ -62,8 +62,14 @@ def test_auth_rejects_async_callable_object() -> None:
         async def __call__(self, _request: AuthRequest) -> None:
             return None
 
-    with pytest.raises(TypeError, match="auth hook must be synchronous"):
-        foghttp.Client(auth=AsyncAuth())
+    class WrappedAuth:
+        __call__ = AsyncAuth()
+
+    for hook in (AsyncAuth(), WrappedAuth()):
+        with pytest.raises(TypeError, match="auth hook must be synchronous"):
+            foghttp.Client(auth=hook)
+        with pytest.raises(TypeError, match="auth hook must be synchronous"):
+            native_foghttp.RawClient(**raw_client_options(auth_hook=hook))
 
 
 def test_raw_auth_boundary_rejects_conflicting_providers() -> None:

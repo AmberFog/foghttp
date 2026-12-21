@@ -1,6 +1,9 @@
 from json import JSONDecodeError
+import subprocess
 import sys
+from types import new_class
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -55,6 +58,49 @@ def test_response_json_preserves_values(content: bytes, expected: Any) -> None:
 def test_response_json_rejects_invalid_content_with_json_decode_error(content: bytes) -> None:
     with pytest.raises(JSONDecodeError):
         _response(content).json()
+
+
+def test_response_json_without_native_scanner() -> None:
+    # Import the Python scanner in a fresh interpreter, without patching
+    # the process-wide JSON decoder used by other tests.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            r"""
+import sys
+sys.modules["_json"] = None
+import json
+import foghttp
+
+assert json.scanner.make_scanner is json.scanner.py_make_scanner
+assert json.decoder.scanstring is json.decoder.py_scanstring
+
+def decode(text):
+    return foghttp.Response(200, {}, text.encode(), "", None, "", 0).json()
+
+for text in ['1٢', '1.٢', '1e1٢', r'[1٢,"\u0041"]', r'"\u+041"', r'"\u0_41"', r'{"\u٢٢٢٢":0}', r'"\\\u+041"']:
+    try:
+        decode(text)
+    except json.JSONDecodeError:
+        continue
+    raise AssertionError(text)
+assert decode(r'[12,1.2,1e1,"1٢","\u0041","\\u+041"]') == [12, 1.2, 10.0, "1٢", "A", r"\u+041"]
+""",
+        ],
+        check=True,
+        timeout=10,
+    )
+
+
+def test_response_json_decodes_stored_bytes_as_utf8() -> None:
+    custom_bytes = new_class("CustomBytes", (bytes,))
+    custom_bytes.decode = Mock(return_value="null")
+
+    assert _response(custom_bytes(b'"\xc3\xa9"')).json() == "é"
+    with pytest.raises(JSONDecodeError):
+        _response(custom_bytes(b'"\xff"')).json()
+    custom_bytes.decode.assert_not_called()
 
 
 def test_response_json_preserves_escaped_keys_pairs_and_literal_backslashes() -> None:

@@ -13,10 +13,9 @@ in [src/py/client](../src/py/client/). The public client contract is in
 | Completing or cancelling an asyncio future | Create it on its owning loop. From a Tokio worker, schedule delivery with `loop.call_soon_threadsafe(...)`. Use a single-winner state transition when close and completion race. |
 | Closing requests or streams | Collect active handles under the registry lock, release it, then abort tasks or schedule cancellation. Finish permits and counters once. |
 
-If callback submission raises `RuntimeError` after the owning loop closes,
-discard the notification only for an already cancelled future. Report other
-delivery failures through `sys.unraisablehook`. Check the loop and future
-only on the error path, outside Rust locks.
+After a `loop.call_soon_threadsafe(...)` error, do this check without Rust locks.
+If `type(error) is RuntimeError and loop.is_closed() and future.cancelled()`,
+discard the notification. Send all other delivery errors to `sys.unraisablehook`.
 
 ## Core Error Boundary
 
@@ -41,8 +40,9 @@ consume the original total deadline. Yield between steps and check before
 returning the result. Cancellation drops the task and its reservations.
 Individual codec calls cannot be interrupted. [Decoding limits and errors](./limitations.md#buffered-content-decoding)
 
-The decoding future returns `Pending` after each successful codec step,
-including the last one. Buffered async requests with a single gzip layer
+If `decoder.step()` and the next total deadline check return `Ok`,
+the decoding future returns `Pending`. This includes the last codec step.
+Buffered async requests with a single gzip layer
 on a multi-worker runtime can wake themselves immediately between steps.
 This applies when the current request is the client's only active request
 at response headers and its submission was eligible for acceleration.
