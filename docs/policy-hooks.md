@@ -1,8 +1,8 @@
 # Transport Policy Hooks
 
-Use client-level policy hooks to reject a request before send or reject a
-response after its headers arrive. For observation, use [telemetry](./telemetry.md).
-For DNS and address enforcement, use [SSRF protection](./ssrf.md).
+Use policy hooks to reject a request before FogHTTP sends it or a response after
+FogHTTP gets the headers. For event data, use [telemetry](./telemetry.md). For DNS
+and address checks, use [SSRF protection](./ssrf.md).
 
 ## Configuration
 
@@ -11,51 +11,63 @@ import foghttp
 
 
 def allow_service_origin(request: foghttp.TransportPolicyRequest) -> None:
-    if foghttp.URL(request.url).origin != "https://api.example.com":
+    if foghttp.URL(request.url).origin != "https://httpbin.org":
         raise PermissionError("unexpected service origin")
 
 
 hooks = foghttp.TransportPolicyHooks(before_send=allow_service_origin)
 with foghttp.Client(policy_hooks=hooks) as client:
-    response = client.get("https://api.example.com/resource")
+    response = client.get("https://httpbin.org/get")
+    response.raise_for_status()
+    print(response.status_code)  # 200
 ```
 
-Both clients support these hooks for buffered and streaming requests. Hooks
-must be synchronous and return `None`. Raising rejects the current operation
-and propagates that exception to the caller. Other return values raise
-`TypeError`. With `policy_hooks=None` the transport creates no hook snapshots.
+You can use these hooks with `Client` and `AsyncClient` for buffered and streaming
+requests. Hooks must be synchronous and return `None`. If a hook raises an
+exception, FogHTTP stops the operation. The caller gets the exception. Other
+return values cause a `TypeError`. If `policy_hooks=None`, the transport makes no
+hook snapshots.
 
-## Stage Order
+<a id="stage-order"></a>
 
-| Hook | When it runs |
+## Hook sequence
+
+| Hook | When FogHTTP calls it |
 | --- | --- |
-| `before_send` | On the first attempt, retries and redirect hops, after route validation and before request-slot acquisition. |
-| `on_response_headers` | On each response attempt, after redirect classification and before the body is consumed or returned. |
-| `after_response_body` | Only after FogHTTP consumes an intermediate redirect body. The next redirect must pass limit, replayability, scheme, header and proxy checks before this hook runs. The final response body does not trigger it. |
+| `before_send` | For each request attempt at each redirect hop, after route validation, authentication and cookie selection, before FogHTTP gets a request slot. |
+| `on_response_headers` | After the cookie update and redirect classification, before the retry decision or body read. |
+| `after_response_body` | Only after FogHTTP reads an intermediate redirect body. FogHTTP first validates the redirect limit, downgrade, replay and proxy conditions. |
+
+Then, FogHTTP changes the URL and filters the headers. The SSRF policy validates
+the new destination on the next hop. The last body does not cause a call to
+`after_response_body`. This hook gets the response snapshot without the body
+bytes.
 
 ## Snapshot Contract
 
-`TransportPolicyRequest` contains the normalized uppercase `method`, full
-`url`, `body` classification (`empty`, `replayable` or `non_replayable`),
-zero-based `redirect_hop` and the caller's `extensions`.
-`TransportPolicyResponse` adds `status_code` and ordered header pairs,
-including repeated values, to the request snapshot.
+`TransportPolicyRequest` contains the normalized uppercase `method`, full `url`,
+body classification and zero-based `redirect_hop`. The `body` values are `empty`,
+`replayable` or `non_replayable`. The snapshot also includes `extensions` from the
+caller. `TransportPolicyResponse` adds `status_code` and header pairs to the
+request snapshot. The pairs keep their sequence and can contain the same value
+again.
 
-The snapshots are immutable. Extension values are shallow references to
-caller-owned objects. Raw URLs, header values and extensions are visible to
-trusted callbacks and may contain secrets. The snapshot repr redacts URL
-secrets and omits header values and extension contents.
+The snapshots are immutable. Extension values are shallow references to objects of
+the caller. Trusted callbacks can read raw URLs, header values and extensions.
+This data can contain secrets. The snapshot `repr` masks URL userinfo and
+specified query values. It does not show header values or extension data.
 
 ## Execution And Lifecycle
 
-Hooks run inline and may run concurrently on transport worker threads.
-Keep them fast and thread-safe. Avoid blocking I/O, relying on an asyncio
-loop or thread-local context, or re-entering FogHTTP. Hook time counts
-toward later total-time checks, but a running callback cannot be preempted
-by a FogHTTP timeout. A hook rejection follows normal resource cleanup.
+Transport workers can execute hooks inline at the same time. Keep the hooks fast
+and thread-safe. Do not use blocking I/O. Make sure that the hook can operate
+without an asyncio loop or thread-local state. Do not call FogHTTP from a hook.
+
+The total deadline includes hook execution time. A FogHTTP timeout cannot stop a
+callback. If a hook rejects a request, FogHTTP releases resources.
 
 ## Stability Boundary
 
-The supported interface is `TransportPolicyHooks` and its request/response
-views. Hooks cannot mutate transport state or override retry decisions.
-Inspect retry and timeout outcomes through typed telemetry.
+The public interface includes `TransportPolicyHooks` and its request and response
+views. Hooks cannot change transport state or retry decisions. Use typed telemetry
+to examine retry and timeout results.

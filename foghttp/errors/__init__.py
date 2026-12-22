@@ -1,4 +1,4 @@
-"""FogHTTP exception exports."""
+"""This package exports FogHTTP exceptions."""
 
 __all__ = (
     "ClientClosedError",

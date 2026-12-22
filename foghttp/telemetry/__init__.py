@@ -1,4 +1,4 @@
-"""Typed telemetry event contract."""
+"""This package gives the type contract for telemetry events."""
 
 __all__ = (
     "StructuredLoggingTelemetrySink",

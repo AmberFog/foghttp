@@ -6,7 +6,7 @@ from .base import RequestError
 
 
 class SSRFViolationReason(StrEnum):
-    """Stable reason why an SSRF policy rejected a request."""
+    """When an SSRF policy rejects a request, this stable code identifies the cause."""
 
     DESTINATION_NOT_ALLOWED = "destination_not_allowed"
     NON_PUBLIC_ADDRESS = "non_public_address"
@@ -16,7 +16,7 @@ class SSRFViolationReason(StrEnum):
 
 
 class SSRFError(RequestError):
-    """Raised when an enabled SSRF policy rejects a request destination."""
+    """FogHTTP raises this error when an active SSRF policy rejects a request destination."""
 
     def __init__(
         self,

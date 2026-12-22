@@ -3,14 +3,14 @@ layout: "home"
 
 hero:
   name: "FogHTTP"
-  text: "Rust-powered HTTP client for Python"
-  tagline: "Send and stream HTTP/1.1 requests from scripts, workers and asyncio services."
+  text: "HTTP client for Python that uses Rust"
+  tagline: "You can send and stream HTTP/1.1 requests from scripts, workers and asyncio services."
   actions:
     - theme: brand
-      text: Quickstart
+      text: Installation and examples
       link: ./quickstart
     - theme: alt
-      text: Migrate from HTTPX
+      text: HTTPX migration
       link: ./httpx-migration
 ---
 
@@ -19,9 +19,9 @@ hero:
 <a id="positioning"></a>
 <a id="key-advantages"></a>
 
-Use `Client` in synchronous code and `AsyncClient` in an asyncio application.
-Keep the client open across requests to the same service. A context manager
-closes it when the work is done.
+Use `Client` in synchronous code. Use `AsyncClient` with asyncio. Use the same
+client for related requests. The context manager closes the client at the end of
+the block.
 
 ## Start Here
 
@@ -29,9 +29,9 @@ closes it when the work is done.
 
 | To | Read |
 | --- | --- |
-| Install FogHTTP and send your first request | [Quickstart](./quickstart.md) |
-| Adapt an existing HTTPX application | [HTTPX migration](./httpx-migration.md) |
-| Choose a client pattern for a service, worker or download | [Use cases](./use-cases.md) and [runnable examples](../examples/README.md) |
+| Install FogHTTP and send a request | [Installation and examples](./quickstart.md) |
+| Adapt your HTTPX application | [HTTPX migration](./httpx-migration.md) |
+| Select a client pattern for a service, worker or download | [Use cases](./use-cases.md) and [example scripts](../examples/README.md) |
 
 ## Request and response guides
 
@@ -39,24 +39,27 @@ closes it when the work is done.
 
 | To | Read |
 | --- | --- |
-| Configure a base URL, build requests or send forms and files | [Request builder](./request-builder.md), [upload providers and replayability](./upload-types.md) |
-| Add credentials or keep a session | [Authentication](./auth.md), [cookies](./cookies.md) |
-| Download and decode a response incrementally | [Response streaming](./streaming.md) |
-| Follow redirects or retry a failed request | [Redirects](./redirects.md), [retries](./retries.md) |
-| Route requests through a proxy or trust a private CA | [Proxies](./proxies.md), [TLS trust](./tls.md) |
-| Restrict destinations or apply application checks | [SSRF protection](./ssrf.md), [transport policy hooks](./policy-hooks.md) |
+| Set a base URL, prepare requests or send forms and files | [Request builder](./request-builder.md), [upload providers and replayability](./upload-types.md) |
+| Use credentials or keep a session | [Authentication](./auth.md), [cookies](./cookies.md) |
+| Download and decode a response in parts | [Response streaming](./streaming.md) |
+| Follow redirects or send a request again | [Redirects](./redirects.md), [retries](./retries.md) |
+| Send requests through a proxy or trust a private CA | [Proxies](./proxies.md), [TLS trust](./tls.md) |
+| Set the permitted destinations or use application checks | [SSRF protection](./ssrf.md), [transport policy hooks](./policy-hooks.md) |
 
-## Running a service
+<a id="running-a-service"></a>
+
+## Service operation
 
 | To | Read |
 | --- | --- |
-| Share a client, bound resource use and shut down | [Client lifecycle](./lifecycle.md), [timeouts](./timeouts.md) |
-| Collect events, trace requests and export metrics | [Telemetry and OpenTelemetry](./telemetry.md), [Prometheus and OpenMetrics](./prometheus.md) |
-| Type client integrations | [Public typing contracts](./typing.md), [upload types](./upload-types.md) |
-| Choose a Python version or platform | [Packaging and compatibility](./packaging.md) |
-| Compare performance or inspect the native boundary | [Benchmarks](./benchmarks.md), [Python/Rust boundary](./pyo3-boundary.md) |
+| Set resource limits and close the client | [Client lifecycle](./lifecycle.md), [timeouts](./timeouts.md) |
+| Collect events, record request traces and export metrics | [Telemetry and OpenTelemetry](./telemetry.md), [Prometheus and OpenMetrics](./prometheus.md) |
+| Use type annotations for clients and uploads | [Public typing contracts](./typing.md), [upload types](./upload-types.md) |
+| Select a Python version or platform | [Packaging and compatibility](./packaging.md) |
+| Compare performance or examine the interface between Python and Rust | [Benchmarks](./benchmarks.md), [Python/Rust boundary](./pyo3-boundary.md) |
 
 <a id="not-yet"></a>
 
-For protocol coverage, resource defaults and known gaps, see
-[Limitations](./limitations.md). Public interfaces may change before version 0.5.0.
+For information about protocols, resource defaults and functions that are not
+available, refer to [Protocols and limits](./limitations.md). The public API can change
+before version 0.5.0.

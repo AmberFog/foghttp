@@ -5,7 +5,7 @@ from typing import Any, Protocol
 
 
 class JSONCodec(Protocol):
-    """Synchronous JSON serialization for a client and its buffered responses."""
+    """This protocol is for synchronous JSON encoding and decoding in a client and its buffered responses."""
 
     @abstractmethod
     def encode(self, value: object, /) -> bytes: ...

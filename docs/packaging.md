@@ -1,81 +1,85 @@
 # Packaging And Python Compatibility
 
-FogHTTP 0.4.3 targets **GIL-enabled CPython 3.11 through 3.15**. The native
-extension uses the Python 3.11 stable ABI (`cp311-abi3`), so each platform
-gets one wheel shared by all five Python versions.
+You can use FogHTTP 0.4.3 with **CPython 3.11 thru 3.15 with the GIL**. The
+extension uses the Python 3.11 stable ABI (`cp311-abi3`). Each platform and
+architecture combination uses one wheel.
 
 ## Release Matrix
 
-The release workflow builds these wheel artifacts once per release:
+The release workflow builds five wheels.
 
-| Platform | Architectures | Install smoke |
+| Platform | Architectures | Installation test |
 |---|---|---|
-| Linux (`manylinux2014`) | `x86_64`, `aarch64` | The `x86_64` wheel is installed on CPython 3.11-3.15; `aarch64` is cross-built and ABI-audited |
-| macOS | `x86_64`, `aarch64` | Each wheel is installed on CPython 3.11-3.15 on its native runner |
-| Windows | `x64` | The wheel is installed on CPython 3.11-3.15 |
+| Linux (`manylinux2014`) | `x86_64`, `aarch64` | The release workflow installs the `x86_64` wheel on each CPython version in the matrix. It builds and audits the `aarch64` wheel without an installation test. |
+| macOS | `x86_64`, `aarch64` | The workflow installs each wheel on CPython 3.11 thru 3.15 on the applicable native runner. |
+| Windows | `x64` | The workflow installs the wheel on CPython 3.11 thru 3.15. |
 
-A source distribution is published alongside the wheels. The supported
-OS/architecture set is independent from the stable-ABI decision.
+The release includes a source distribution and the wheels. The project selects
+operating systems and architectures independently of the stable ABI.
 
 ### Linux Dependency Floors
 
-FogHTTP targets `manylinux2014` (glibc 2.17) on both Linux architectures.
-The default JSON codec uses the standard library, so a base install on
-CPython 3.15 no longer needs the `orjson` wheel that required glibc 2.39.
-Your Python distribution, optional integrations and any custom JSON codec
-may have higher requirements. Check binary dependency resolution at the
-target glibc version separately from runtime tests on modern CI runners.
+The target for the two Linux architectures is `manylinux2014` (glibc 2.17). The
+default JSON codec uses the standard library. Thus, you can install the base
+package on CPython 3.15 without an `orjson` wheel. Your Python distribution,
+optional integrations and custom JSON codecs can have higher requirements. Examine
+binary dependencies at the target glibc version independently of runtime tests on
+new CI runners.
 
 ## Trade-offs
 
-Using the stable ABI keeps the release build to five wheels and restricts the
-extension to CPython's 3.11 Limited API. Newer Python versions enter the
-support matrix after the wheel and full test suite pass.
+With the stable ABI, the release uses five wheels and the extension uses only the
+CPython 3.11 Limited API. The project adds new Python versions to the matrix only
+after satisfactory results from the wheel tests and the full test suite.
 
 ## Validation Policy
 
-Pull-request CI builds and audits the Linux x86_64 wheel with
-`abi3audit --strict`, then installs that artifact on each supported Python.
-Release repeats the audit on all five wheels and the install smoke on the
-native targets above. The smoke checks module origins, URL handling and
-example imports. It verifies that `orjson` is absent, then sends GET and JSON
-POST requests to a local server and decodes the JSON response with both
-clients. The full suites use `uv.lock` and `Cargo.lock`, with a 98% coverage
-floor on Python 3.14.
+Pull request CI builds and audits the Linux x86_64 wheel with
+`abi3audit --strict`. Then, it installs this wheel on each Python version in the
+matrix. The release workflow audits all five wheels. It also does the installation
+tests for the native targets in the table.
 
-### Exact Candidate And Source Archive Gate
+The smoke test examines module origins, URL processing and example imports. It
+makes sure that the environment has no `orjson`. It sends GET and JSON POST
+requests to a test server and decodes the JSON response with the two clients. The
+full suites use `uv.lock` and `Cargo.lock`. The minimum coverage on Python 3.14 is
+98%.
 
-For PRs into `main` or `release/**`, CI runs the shared checks for its event
-commit. Release runs them again for the exact release commit. Required jobs
-must succeed for that SHA. The release-readiness record includes the run URL,
-commit and these artifacts:
+<a id="exact-candidate-and-source-archive-gate"></a>
 
-| Evidence | What it verifies |
+### Checks of the candidate and source archive
+
+For PRs into `main` or `release/**`, CI runs the shared checks for the event
+commit. The release workflow does the same checks for the release commit. All
+mandatory jobs must give satisfactory results for this SHA. The release record
+includes the run URL, commit and these artifacts.
+
+| Evidence | Contents |
 | --- | --- |
-| `full-checks-evidence` | Pre-commit, Rust stable and MSRV, and CPython 3.11–3.15 tests ran on the candidate. |
+| `full-checks-evidence` | Results of pre-commit, Rust stable, MSRV and CPython 3.11 thru 3.15 tests on the candidate. |
 | `sdist-provenance` | Candidate SHA, source archive name and SHA-256. |
-| `sdist-rebuild-evidence` | A clean, isolated build of that archive used the shipped Cargo lockfile and passed the installed-wheel smoke. |
-| `release-evidence` | The candidate passed the required checks, wheel audits and native smoke tests. |
+| `sdist-rebuild-evidence` | Results of a clean build of the archive in an isolated environment with the Cargo lockfile from the archive. The installed wheel passed the smoke test. |
+| `release-evidence` | Results of the mandatory checks, wheel audits and native smoke tests for the candidate. |
 
-Publication verifies the wheel set and source archive again after download.
-The wheel audit supplies a digest covering every filename and its contents.
-Only the five audited wheels and the verified source archive go to PyPI.
+After download, the publication job validates the wheels and source archive again.
+The wheel audit supplies a digest for all filenames and file contents. The job
+sends only the five audited wheels and the validated source archive to PyPI.
 [Release workflow](../.github/workflows/release.yml)
 
 ### Release Benchmark Smoke
 
-Run the benchmark smoke before publishing. Use the
-[FogHttpBenchmark repository](https://github.com/AmberFog/FogHttpBenchmark)
-to compare the exact candidate with a baseline on the same host. A maintainer
-reviews timing changes. Normal pull-request CI has no wall-clock threshold.
+Before publication, do the manual benchmark smoke test. Use the
+[FogHttpBenchmark repository](https://github.com/AmberFog/FogHttpBenchmark) to
+compare the candidate commit with a baseline on the same host. A maintainer
+examines changes in benchmark times. Pull request CI has no wall-clock threshold.
 
-Start from a clean benchmark checkout at a recorded full SHA. Pin the
-candidate by full SHA and verify the lock. Only the manifest and lockfile may
-change after pinning. Commit any other harness change before taking the
-baseline and candidate measurements.
+Start with a clean benchmark checkout at a recorded full SHA. Pin the candidate to
+its full SHA. Use `uv lock --check`. Make sure that only the manifest and lockfile
+change. Before you measure the baseline and the candidate, commit all other
+harness changes.
 
 ```bash
-candidate_sha="<full-candidate-commit-sha>"
+: "${candidate_sha:?Set candidate_sha to the full FogHTTP commit SHA}"
 uv add "foghttp @ git+https://github.com/AmberFog/foghttp.git" \
   --rev "$candidate_sha"
 uv lock --check
@@ -91,50 +95,59 @@ uv run --locked foghttp-benchmark \
   --output-dir "results/release-smoke-${candidate_sha}"
 ```
 
-Use the same host, Python, harness revision and workload options for the
-baseline. The release tag, candidate and FogHTTP lock entry must resolve to
-the same full SHA. Verify the report's FogHTTP package version, successful
-exit, valid rows and zero unexpected measured or warmup errors. Missing
-warmup results leave the smoke unverified. Rerun with a harness that records
-them or obtain an explicit maintainer waiver. Classify or
-rerun warning, invalid or needs-rerun results. Explain any other dependency
-changes and record the maintainer's timing decision. For a change to a
-specific hot path or resource lifecycle, also run its full benchmark suite.
+For the baseline, use the same host, Python, harness revision and workload
+options. The release tag, candidate and FogHTTP lock entry must resolve to the
+same full SHA. Make sure that the report shows the correct FogHTTP version and
+rows. Make sure that the command completed without errors. The report must show no
+unexpected errors during warmup or measurement.
 
-Retain the following in the release-readiness issue or pull request:
+If warmup results are missing, the test is not completed. Do the test again with a
+harness that records warmup results or get an explicit waiver from a maintainer.
+For warning, invalid or needs-rerun results, classify the results or do the tests
+again. Explain all other dependency changes. Record the decision of the maintainer
+about the times. For a change to a hot path or resource lifecycle, also run the
+applicable full benchmark suite.
+
+Keep these records in the release readiness issue or pull request.
 
 - Candidate version, release tag and full SHA. Baseline version and full SHA.
-- Source-example and installed-wheel smoke run URLs and outcomes for each
-  supported CPython version in the CI matrix.
-- For each benchmark run, the harness SHA and clean-start status, manifest
-  and lockfile SHA-256 digests, retained files or reproducible patch,
-  resolved FogHTTP SHA and reported package version.
-- Host, Python, exact command, retained report URI and SHA-256 for both runs.
-- Benchmark status, timing decision, reviewer and rationale, with any
-  warnings, reruns or waiver.
+- Run URLs and results for source examples and installed wheel tests on each
+  CPython version in the CI matrix.
+- For each benchmark run, the harness SHA, clean start status and SHA-256 digests
+  of the manifest and lockfile. Include the files or a reproducible patch, the
+  resolved FogHTTP SHA and the package version in the report.
+- For each run, the host, Python, full command, report URI and SHA-256 of the
+  report.
+- Benchmark status, decision about the times, reviewer, reason, warnings, repeat
+  runs and waivers.
 
-Both example smokes must pass. The benchmark requires a valid comparison
-with no apparent regression or an explicit maintainer waiver recording the
-approver and reason. Missing evidence, local-only artifacts, unrecorded harness
-changes, mismatched digests or incomparable baselines leave the gate open.
-Requalify if the candidate code changes or the release tag moves.
+The two example tests must give satisfactory results. Without an explicit
+maintainer waiver, the benchmark comparison must agree with the criteria and show
+no indication of a regression. The waiver must identify the approver and give the
+reason.
+
+Missing evidence, local-only artifacts, unrecorded harness changes, different
+digests or baselines that are not compatible prevent acceptance. If the candidate
+code changes or the release tag moves, do the qualification again.
 
 ### Non-Publishing Native Verification
 
-An authorized maintainer can run the Release workflow manually against a
-branch once the workflow is on the default branch:
+The default branch must contain the Release workflow. Then, a maintainer with the
+necessary permissions can run it manually for a branch. This example is for
+`release/0.4.3`.
 
 ```shell
-gh workflow run release.yml --ref <branch>
+gh workflow run release.yml --ref release/0.4.3
 ```
 
-Manual runs build and check the wheels and source distribution. They require
-matching package versions in `pyproject.toml` and `Cargo.toml`. They skip
-publication even when run against a tag. Record the run URL, candidate SHA, artifact identities and platform
-results. Publication requires a published GitHub Release event and the manual
-release evidence above.
+Manual workflow runs build and validate the wheels and source distribution. The
+package version must be the same in `pyproject.toml` and `Cargo.toml`. Manual runs
+do not publish artifacts to PyPI. This includes runs for a tag. Record the run
+URL, candidate SHA, artifact identities and platform results. Publication is
+possible only with a published GitHub Release event and the manual release
+evidence in this guide.
 
 ## Current Boundary
 
-Classic `abi3` wheels require the GIL. Free-threaded Python needs a different
-wheel strategy and has no supported FogHTTP wheel in this release.
+Classic `abi3` wheels must use the GIL. This release has no FogHTTP wheel for
+free-threaded Python.

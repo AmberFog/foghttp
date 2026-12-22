@@ -16,7 +16,7 @@ _TRANSPORT_STATS_FIELD_NAMES = tuple(field.name for field in fields(TransportSta
 
 
 class PrometheusTransportStatsCollector:
-    """Collect alert-oriented aggregate metrics from one or more clients."""
+    """This collector gets aggregate metrics from one or more clients for alerts."""
 
     __slots__ = ("_stats_providers",)
 

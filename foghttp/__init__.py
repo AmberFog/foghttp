@@ -1,4 +1,4 @@
-"""FogHTTP public API."""
+"""This package contains the public API for FogHTTP."""
 
 __all__ = (
     "URL",

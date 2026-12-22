@@ -65,7 +65,7 @@ def main() -> int:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Install a built FogHTTP wheel and run a smoke test.")
+    parser = argparse.ArgumentParser(description="Install a FogHTTP wheel. Do a smoke test.")
     parser.add_argument("--dist-dir", type=Path, required=True)
     parser.add_argument("--examples-dir", type=Path, default=DEFAULT_EXAMPLES_DIR)
     return parser.parse_args()

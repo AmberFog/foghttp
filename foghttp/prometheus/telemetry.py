@@ -100,7 +100,10 @@ _FAILURE_OUTCOMES = (
 
 
 class PrometheusTelemetrySink:
-    """Map typed FogHTTP telemetry events to bounded Prometheus metrics."""
+    """This sink uses typed events from FogHTTP telemetry to update Prometheus metrics.
+
+    The number of label values has a limit.
+    """
 
     def __init__(
         self,

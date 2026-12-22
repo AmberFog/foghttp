@@ -1,50 +1,57 @@
 # FogHTTP Examples
 
-Run an example with `uv` from the repository root. The scripts declare their
-dependencies and use the local FogHTTP checkout, so building the native
-extension requires a Rust toolchain. Most examples send requests to
-`https://httpbin.org`.
+Install [uv and Rust](../CONTRIBUTING.md#development-setup). The minimum Rust version is 1.88.
+From the repository root, use `uv run` with the path to a script.
+`uv` installs the script dependencies and builds FogHTTP from this checkout.
 
 ```bash
 uv run examples/sync_json_api.py
 ```
 
-## Good Examples
+The scripts send test data to `https://httpbin.org`. Do not send secrets.
+Each script closes its clients. The sequence of concurrent responses can change.
 
-| Task | Open |
+## Examples and results
+
+| Script | Result for the test data |
 | --- | --- |
-| Send JSON, build a request, or inspect it before sending | [Sync JSON client](./sync_json_api.py), [builder options](./request_builder_compatibility.py), [prepared requests](./prepared_requests.py) |
-| Send concurrent requests and inspect queue pressure or lifecycle state | [Async fan-out](./async_json_fanout.py), [resource limits](./async_resource_limits.py), [lifecycle diagnostics](./async_lifecycle_debug.py) |
-| Stream a response or decode a buffered response | [Sync streaming](./sync_streaming.py), [async streaming](./async_streaming.py), [compressed response](./compressed_response.py) |
-| Upload multipart files and supply replayable streams | [Multipart uploads](./multipart_uploads.py) |
-| Authenticate requests and keep a cookie session | [Authentication](./authentication.py), [cookies](./cookies.py) |
-| Inspect redirect history or retries | [Redirects](./redirects.py), [retry policy](./retry_policy.py) |
-| Route via an HTTP proxy or restrict request destinations | [Proxy configuration](./http_proxy.py), [SSRF policy](./ssrf_policy.py) |
-| Observe requests with events and spans | [Telemetry hooks](./telemetry_hooks.py), [OpenTelemetry tracing](./opentelemetry_tracing.py) |
+| [sync_json_api.py](./sync_json_api.py) | Status 200 and JSON with `Ada Lovelace`. |
+| [request_builder_compatibility.py](./request_builder_compatibility.py) | Two `tag` values, form fields, JSON and an error for the combination of `data` and `json`. |
+| [prepared_requests.py](./prepared_requests.py) | Three POST requests with different `X-Trace` values. |
+| [async_json_fanout.py](./async_json_fanout.py) | Three responses with status 200 and client statistics. |
+| [async_resource_limits.py](./async_resource_limits.py) | Five results and pool diagnostics. A pool timeout can occur. |
+| [async_lifecycle_debug.py](./async_lifecycle_debug.py) | A snapshot of active requests and three responses. |
+| [sync_streaming.py](./sync_streaming.py), [async_streaming.py](./async_streaming.py) | 65536 bytes, three lines and a character count. |
+| [compressed_response.py](./compressed_response.py) | `gzipped` is `true`. After FogHTTP decodes the response, `content-encoding` is `None`. |
+| [multipart_uploads.py](./multipart_uploads.py) | Status 200 for a temporary file and a stream factory. |
+| [authentication.py](./authentication.py) | `authenticated: True` for a test token. |
+| [cookies.py](./cookies.py) | The cookie `foghttp-session` has the value `active`. |
+| [redirects.py](./redirects.py) | The redirect history includes status 302. After status 303, the client sends a GET request for the POST redirect. |
+| [retry_policy.py](./retry_policy.py) | Two retries, then `stop` and status 503. |
+| [ssrf_policy.py](./ssrf_policy.py) | Status 200 for the permitted domain and `destination_not_allowed` for the other domain. |
+| [telemetry_hooks.py](./telemetry_hooks.py) | Request events with a masked token and status 200. |
+| [http_proxy.py](./http_proxy.py) | `direct` or `configured`, target origin, status and method. |
+| [opentelemetry_tracing.py](./opentelemetry_tracing.py) | One client span on the console and status 200. |
 
 <a id="limitations-to-keep-in-mind"></a>
 
-The proxy example uses a direct connection by default. Set
-`FOGHTTP_HTTP_PROXY` to an `http://` proxy and `FOGHTTP_PROXY_TARGET_URL`
-to choose a destination. The tracing example takes an endpoint argument and
-prints spans locally. Run the commands in separate terminals to try it
-against a local server.
+The default for the proxy example is a direct connection. To use a proxy, set
+`FOGHTTP_HTTP_PROXY` to the `http://` URL of the proxy. To change the destination,
+set `FOGHTTP_PROXY_TARGET_URL`.
+
+Use a URL with the tracing example. The example sends no data to a collector.
 
 ```bash
-python -m http.server --bind 127.0.0.1 8000
+uv run examples/opentelemetry_tracing.py https://httpbin.org/get
 ```
+
+<a id="smoke-check"></a>
+
+## Script import test
 
 ```bash
-uv run examples/opentelemetry_tracing.py http://127.0.0.1:8000/
+uv run --locked --extra dev pytest -q tests/examples
 ```
 
-## Smoke Check
-
-Run the import checks against the local build.
-
-```bash
-uv run --extra dev pytest -q tests/examples
-```
-
-This check imports each script without running its network requests. The
-release workflow also checks the imports against an installed wheel.
+These tests import the scripts without network requests.
+The release workflow also imports the scripts with an installed wheel.

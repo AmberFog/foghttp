@@ -49,7 +49,9 @@ def successful_checks(needs_json: str | None, required_checks: list[str]) -> dic
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Require exact-candidate release identity and successful checks.")
+    parser = argparse.ArgumentParser(
+        description="Compare each SHA with the candidate SHA. Validate the specified job results.",
+    )
     parser.add_argument("--candidate-sha", required=True)
     parser.add_argument("--expected-sha", required=True)
     parser.add_argument("--checkout-sha", required=True)

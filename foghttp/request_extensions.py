@@ -11,7 +11,10 @@ _RESERVED_NAMESPACE = "foghttp."
 
 
 class RequestExtensions(Mapping[str, object]):
-    """Immutable, request-scoped metadata passed outside the HTTP message."""
+    """This read-only mapping contains request metadata.
+
+    The HTTP message does not include this metadata. The mapping keeps the same Python objects.
+    """
 
     __slots__ = ("_values",)
 

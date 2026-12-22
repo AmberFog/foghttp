@@ -1,7 +1,7 @@
 [package]
 name = "foghttp"
 version = "0.4.3"
-description = "Observable Rust-powered HTTP client for Python services."
+description = "FogHTTP is an HTTP client for Python services. It has a Rust transport and optional telemetry."
 edition = "2021"
 rust-version = "1.88"
 homepage = "https://github.com/AmberFog/foghttp"

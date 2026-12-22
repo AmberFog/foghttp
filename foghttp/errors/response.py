@@ -16,23 +16,23 @@ if TYPE_CHECKING:
 
 
 class ResponseError(FogHTTPError):
-    """Raised for response handling errors."""
+    """This is the base exception for errors in response processing."""
 
 
 class ResponseBodyTooLargeError(ResponseError):
-    """Raised when a buffered body or decoded streaming layer exceeds its byte limit."""
+    """The byte count for a buffered body or a decoded stream layer is more than the applicable limit."""
 
 
 class ResponseBodyBudgetExceededError(ResponseError):
-    """Raised when buffered responses or stream decoders exceed their aggregate budget."""
+    """The total memory necessary for buffered responses or for stream decoders is more than the applicable limit."""
 
 
 class ResponseDecodingError(ResponseError):
-    """Raised when opt-in streaming content decoding fails."""
+    """You enabled content decoding for a stream and FogHTTP cannot decode the content."""
 
 
 class HTTPStatusError(ResponseError):
-    """Raised by Response.raise_for_status for 4xx and 5xx responses."""
+    """For buffered and streaming responses, raise_for_status() raises this error for status codes 400 thru 599."""
 
     def __init__(
         self,

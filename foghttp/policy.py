@@ -34,7 +34,7 @@ TransportPolicyBodyState: TypeAlias = Literal[
 
 @dataclass(frozen=True, repr=False, slots=True)
 class TransportPolicyRequest:
-    """Immutable request snapshot passed to an enabled transport policy hook."""
+    """A policy hook gets this request snapshot. The extension mapping keeps the same Python objects."""
 
     method: str
     url: str
@@ -58,7 +58,7 @@ class TransportPolicyRequest:
 
 @dataclass(frozen=True, repr=False, slots=True)
 class TransportPolicyResponse:
-    """Immutable response-head snapshot passed to an enabled policy hook."""
+    """A policy hook gets the response status, the response headers and a request snapshot."""
 
     request: TransportPolicyRequest
     status_code: int
@@ -78,10 +78,10 @@ TransportPolicyResponseHook: TypeAlias = Callable[[TransportPolicyResponse], Non
 
 @dataclass(frozen=True, slots=True)
 class TransportPolicyHooks:
-    """Opt-in synchronous transport policy observers.
+    """You can enable synchronous hooks for the transport policy.
 
-    Hooks may reject a request by raising an exception. They must return
-    ``None`` and cannot mutate requests, responses, or transport resources.
+    A hook can raise an exception to reject a request. Hooks must return ``None`` and
+    cannot change requests, responses or transport resources.
     """
 
     before_send: TransportPolicyRequestHook | None = field(default=None, repr=False)

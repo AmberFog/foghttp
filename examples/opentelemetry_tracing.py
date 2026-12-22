@@ -15,11 +15,11 @@ import foghttp
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Print FogHTTP request spans locally.")
-    parser.add_argument("endpoint", help="HTTP endpoint to request, e.g. http://127.0.0.1:8000/")
+    parser = argparse.ArgumentParser(description="Print FogHTTP request spans on the console.")
+    parser.add_argument("endpoint", help="HTTP endpoint (for example, https://httpbin.org/get)")
     args = parser.parse_args()
 
-    # Keep the optional SDK out of the import-only example smoke path.
+    # When the program starts, import the optional SDK.
     from opentelemetry.sdk.trace import TracerProvider  # noqa: PLC0415
     from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor  # noqa: PLC0415
 
@@ -27,7 +27,7 @@ def main() -> None:
 
     provider = TracerProvider(shutdown_on_exit=False)
     try:
-        # Console output only: no collector or network span exporter.
+        # Send spans to the console only.
         provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
         tracing = OpenTelemetryTracing(tracer_provider=provider)
         with foghttp.Client(tracing=tracing) as client:
@@ -35,7 +35,7 @@ def main() -> None:
             print("status:", response.status_code)
             response.raise_for_status()
     finally:
-        # The application owns SDK shutdown, after its requests and clients end.
+        # After the client closes, stop the SDK.
         provider.shutdown()
 
 

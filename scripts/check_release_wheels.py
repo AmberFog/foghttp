@@ -54,9 +54,14 @@ def inventory_digest(wheels: list[Path]) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Verify the five FogHTTP wheels selected for release.")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Without --expected-digest, validate the release platforms. "
+            "With --expected-digest, compare the two digests."
+        ),
+    )
     parser.add_argument("--dist-dir", type=Path, required=True)
-    parser.add_argument("--expected-digest", help="Require the exact filenames and bytes from the ABI audit.")
+    parser.add_argument("--expected-digest", help="The wheel filenames and bytes must be the same as in the ABI audit.")
     args = parser.parse_args()
     wheels = sorted(args.dist_dir.iterdir())
     digest = inventory_digest(wheels)
