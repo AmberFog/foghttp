@@ -1,4 +1,4 @@
-"""Optional, application-owned OpenTelemetry request tracing."""
+"""Your application can enable OpenTelemetry tracing for requests."""
 
 __all__ = ("OpenTelemetryTracing",)
 

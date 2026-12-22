@@ -13,7 +13,7 @@ HeaderSource: TypeAlias = HeaderMappingSource | HeaderIterableSource | None
 
 
 class Headers(MutableMapping[str, str]):
-    """Case-insensitive HTTP headers with repeated value support."""
+    """The Headers class ignores letter case in HTTP header names. It can keep more than one value for each name."""
 
     def __init__(self, headers: HeaderSource = None) -> None:
         self._items: list[tuple[str, str, str]] = []

@@ -19,10 +19,11 @@ _LOGGER = logging.getLogger("foghttp.opentelemetry")
 
 
 class OpenTelemetryTracing:
-    """Opt in to logical request spans using an application-owned provider.
+    """You can enable spans for logical requests.
 
-    Does not activate spans, propagate headers, or configure/close an SDK.
-    The optional API is imported only when constructing this integration.
+    Your application manages the tracer provider. This integration does not activate
+    spans, propagate headers, configure an SDK or close an SDK. FogHTTP first imports the
+    optional API when you make an instance of this class.
     """
 
     def __init__(self, *, tracer_provider: "opentelemetry.trace.TracerProvider | None" = None) -> None:

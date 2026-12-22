@@ -1,12 +1,13 @@
 # Benchmarks
 
-At 10 concurrent requests, FogHTTP led on POST redirects, 64 KiB gzip
-responses and HTTPS requests through a CONNECT proxy. aiohttp served small
-JSON responses faster in async mode. HTTPX and HTTPXYZ were faster than
-FogHTTP when reading 10,000 short lines or one 1 MiB line.
+These results are for the **FogHTTP 0.4.2 candidate**. The tables show the median
+rates from three runs at a concurrency of 10. **Bold** identifies the highest rate
+in each row. `n/a` means that no comparable result was available.
 
-The tables show median rates over three repeats. **Bold** marks the highest
-measured rate in each row. `n/a` means there was no comparable result.
+FogHTTP had the highest rates for POST redirects, 64 KiB gzip responses
+and HTTPS requests through a CONNECT proxy. aiohttp had a higher rate for
+small asynchronous JSON responses. HTTPX and HTTPXYZ had higher rates
+for 10,000 short lines and for one 1 MiB line.
 
 ## Requests per second
 
@@ -23,27 +24,29 @@ measured rate in each row. `n/a` means there was no comparable result.
 | Sync | GET small gzipped JSON | **14,095** | n/a | 2,322 | 2,350 | 3,717 | 7,045 |
 | Sync | GET gzip, 64 KiB decoded | **13,427** | n/a | 2,211 | 2,327 | 3,357 | 5,924 |
 
-Across 40 matched async request workloads, FogHTTP delivered a median of 99%
-of aiohttp's throughput. For the small JSON GET, p95 latency was 1.14 ms with
-FogHTTP and 0.80 ms with aiohttp.
+For 40 equivalent async request workloads, the median throughput of FogHTTP was
+99% of the throughput of aiohttp. For the small JSON GET, p95 latency was 1.14 ms
+with FogHTTP and 0.80 ms with aiohttp.
 
-## Repeated requests to one upstream and through a proxy
+<a id="repeated-requests-to-one-upstream-and-through-a-proxy"></a>
 
-Successful requests per second with a reused client. The GET used a base
-URL, default headers and query parameters. The CONNECT rows count completed
-HTTPS requests through the proxy.
+## Requests to one upstream and requests through a proxy
+
+The table shows requests that completed without errors in one second with the same
+client. The GET used a base URL, default headers and query parameters. The CONNECT
+rows count completed HTTPS requests through the proxy.
 
 | Mode | Workload | FogHTTP | HTTPX | HTTPXYZ |
 | --- | --- | ---: | ---: | ---: |
 | Async | GET with client defaults | **9,754** | 2,266 | 2,682 |
-| Async | HTTPS via CONNECT | **11,156** | 1,767 | 3,048 |
+| Async | HTTPS through CONNECT | **11,156** | 1,767 | 3,048 |
 | Sync | GET with client defaults | **11,339** | 2,270 | 2,346 |
-| Sync | HTTPS via CONNECT | **10,996** | 2,266 | 2,241 |
+| Sync | HTTPS through CONNECT | **10,996** | 2,266 | 2,241 |
 
 ## Response streaming
 
-Completed response bodies per second. Each client read the entire body as
-bytes or iterated over all its lines.
+The table shows completed response bodies in one second. Each client read the full
+body as bytes or read all its lines.
 
 | Mode | Workload | FogHTTP | aiohttp | HTTPX | HTTPXYZ |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -56,9 +59,11 @@ bytes or iterated over all its lines.
 | Sync | 10,000 short lines | 184 | n/a | 576 | **597** |
 | Sync | One 1 MiB line | 196 | n/a | 676 | **719** |
 
-aiohttp's default line reader rejected the 1 MiB line.
+The default line reader in aiohttp rejected the 1 MiB line.
 
-The run finished on 29 November 2026 with the FogHTTP 0.4.2 candidate, CPython
-3.11.14 and an Apple M4 Pro on local HTTP/1.1. Peers were aiohttp 3.14.5,
-HTTPX 0.29.0, HTTPXYZ 0.42.1 and Zapros 0.27.0 with its default backend or
-pyreqwest 0.16.0. [Measured commit](https://github.com/AmberFog/foghttp/commit/9525b26e0b4f51ba447bf860d9b4dc1aea036fbb) · [Benchmark code and methodology](https://github.com/AmberFog/FogHttpBenchmark)
+The team completed the run on 29 November 2026. It used the FogHTTP 0.4.2
+candidate, CPython 3.11.14 and an Apple M4 Pro with local HTTP/1.1. The other
+clients were aiohttp 3.14.5, HTTPX 0.29.0, HTTPXYZ 0.42.1 and Zapros 0.27.0.
+Zapros used its default backend or pyreqwest 0.16.0.
+[Measured commit](https://github.com/AmberFog/foghttp/commit/9525b26e0b4f51ba447bf860d9b4dc1aea036fbb)
+· [Benchmark code and methodology](https://github.com/AmberFog/FogHttpBenchmark)

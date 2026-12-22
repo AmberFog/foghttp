@@ -1,6 +1,10 @@
-from datetime import UTC, datetime
+from collections.abc import ItemsView, Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from enum import Enum, IntEnum, StrEnum
 import io
-from typing import Any
+from types import new_class
+from typing import Any, NamedTuple, Self
 from uuid import UUID
 
 from faker import Faker
@@ -13,6 +17,86 @@ from foghttp.methods import POST
 from foghttp.types import RequestData
 from tests.client_multipart.sources import AsyncChunks, ClosingBytesFile, SyncChunks, TrackedFactory
 from tests.request_builder.models import JsonPayload
+
+
+class ItemStatus(Enum):
+    ACTIVE = "active"
+
+
+class ItemKey(StrEnum):
+    NAME = "name"
+
+
+class ItemCode(StrEnum):
+    def __new__(cls, label: str, code: str) -> Self:
+        member = str.__new__(cls, label)
+        member._value_ = code
+        return member
+
+    ACTIVE = ("active", "a")
+
+
+class Priority(IntEnum):
+    HIGH = 1
+    __le__ = int.__ge__
+    __ge__ = int.__le__
+
+
+class MisleadingInt(IntEnum):
+    ABOVE_MAX = 2**64
+    BELOW_MIN = -(2**63) - 1
+
+    def __int__(self) -> int:
+        return 0
+
+    def __le__(self, other: int) -> bool:
+        return True
+
+    def __ge__(self, other: int) -> bool:
+        return True
+
+
+@dataclass
+class ItemMap(dict[str, object]):
+    number: int
+
+    def __post_init__(self) -> None:
+        self.update(x=float("nan"), number=self.number)
+
+    def items(self) -> ItemsView[str, object]:
+        return {"x": self["x"]}.items()
+
+
+class ItemList(list[int]):
+    def __iter__(self) -> Iterator[int]:
+        return reversed(self)
+
+
+class DisguisedList(list[int]):
+    __class__ = dict
+
+
+class ItemRecord(NamedTuple):
+    name: str
+    internal: str
+
+
+@dataclass
+class Item:
+    name: str
+    local_only: str = field(init=False, default="private", repr=False)
+    pending: int = field(init=False)
+    _private: int = 0
+
+
+@dataclass(slots=True)
+class SlottedItem(Item):
+    count: int = 1
+
+
+@dataclass
+class ExtendedItem(SlottedItem):
+    label: str = "active"
 
 
 def test_json_body_adds_content_type_when_missing(faker: Faker) -> None:
@@ -53,10 +137,26 @@ def test_json_body_preserves_explicit_content_type(faker: Faker) -> None:
         ),
         pytest.param(
             [-7, 1.25, 1e-7, 9007199254740993, 18446744073709551615],
-            b"[-7,1.25,1e-7,9007199254740993,18446744073709551615]",
+            b"[-7,1.25,1e-07,9007199254740993,18446744073709551615]",
             id="numbers",
         ),
         pytest.param([float("nan"), float("inf"), -float("inf")], b"[null,null,null]", id="non-finite"),
+        pytest.param(ExtendedItem("Ada"), b'{"label":"active"}', id="inherited-slots"),
+        pytest.param([ItemCode.ACTIVE], b'["active"]', id="enum-with-distinct-string-payload"),
+        pytest.param([Priority.HIGH, True, False], b"[1,true,false]", id="reversed-comparisons"),
+        pytest.param(ItemList([1, 2]), b"[1,2]", id="list-subclass-storage"),
+        pytest.param(DisguisedList([1, 2]), b"[1,2]", id="list-reporting-dict-class"),
+        pytest.param(ItemMap(7), b'{"x":null,"number":7}', id="dict-subclass-storage"),
+        pytest.param(
+            datetime(2026, 1, 2, tzinfo=timezone(timedelta(seconds=82))),
+            b'"2026-01-02T00:00:00+00:01:22"',
+            id="preserve-utc-offset-seconds",
+        ),
+        pytest.param(
+            {"day": date(2026, 1, 2), "at": time(3, 4, 5), "limit": -(2**63)},
+            b'{"day":"2026-01-02","at":"03:04:05","limit":-9223372036854775808}',
+            id="date-time-and-signed-limit",
+        ),
         pytest.param(
             JsonPayload(
                 datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC),
@@ -77,7 +177,70 @@ async def test_json_body_preserves_wire_format(payload: Any, expected_body: byte
     assert async_request.content == expected_body
 
 
-@pytest.mark.parametrize("payload", [object(), b"bytes", {1: "value"}, 2**64, "\ud800"])
+def test_json_body_does_not_mutate_nested_values() -> None:
+    readings = [1.0, float("inf")]
+    payload = {"status": ItemStatus.ACTIVE, "readings": (readings,), "missing": -float("inf")}
+
+    with foghttp.Client() as client:
+        request = client.build_request(POST, "https://example.invalid", json=payload)
+
+    assert request.content == b'{"status":"active","readings":[[1.0,null]],"missing":null}'
+    assert payload == {"status": ItemStatus.ACTIVE, "readings": ([1.0, float("inf")],), "missing": -float("inf")}
+
+
+def test_json_dataclass_preserves_public_instance_attributes() -> None:
+    item = Item("Ada")
+    item.extra = [float("inf")]
+    with foghttp.Client() as client:
+        request = client.build_request(POST, "https://example.invalid", json={"item": item})
+
+    assert request.content == b'{"item":{"name":"Ada","extra":[null]}}'
+
+
+def test_json_slotted_dataclass_preserves_initialized_fields() -> None:
+    item = SlottedItem("Ada")
+    item.extra = 2
+    with foghttp.Client() as client:
+        request = client.build_request(POST, "https://example.invalid", json=item)
+
+    assert request.content == b'{"name":"Ada","local_only":"private","count":1}'
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [ItemRecord("Ada", "private"), {ItemKey.NAME: "Ada"}],
+)
+def test_json_rejects_unsupported_subclasses_before_sending(payload: object) -> None:
+    with foghttp.Client() as client, pytest.raises(TypeError):
+        client.build_request(POST, "https://example.invalid", json={"item": payload})
+
+
+@pytest.mark.parametrize(
+    ("base", "args"),
+    [(float, (1.0,)), (datetime, (2026, 1, 2)), (date, (2026, 1, 2)), (time, (12,)), (UUID, ("0" * 32,))],
+)
+def test_json_rejects_scalar_subclasses(base: type, args: tuple[object, ...]) -> None:
+    payload = new_class("CustomScalar", (base,))(*args)
+    with foghttp.Client() as client, pytest.raises(TypeError):
+        client.build_request(POST, "https://example.invalid", json=payload)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        object(),
+        b"bytes",
+        {1: "value"},
+        2**64,
+        "\ud800",
+        {"list": [{None: 1}]},
+        [-(2**63) - 1],
+        time(tzinfo=UTC),
+        MisleadingInt.ABOVE_MAX,
+        MisleadingInt.BELOW_MIN,
+        ItemMap(2**64),
+    ],
+)
 async def test_json_body_rejects_invalid_values_with_type_error(payload: Any, faker: Faker) -> None:
     with foghttp.Client() as client, pytest.raises(TypeError):
         client.build_request(POST, faker.url(), json=payload)

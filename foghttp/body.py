@@ -5,13 +5,12 @@ from enum import StrEnum
 from typing import Any, TypeAlias, cast
 from urllib.parse import urlencode
 
-import orjson
-
+from . import _json
 from ._multipart import normalize_multipart_body
 from ._request_body import RequestBody
 from ._upload_body import SyncRequestContent, normalize_content_body
 from .messages import BODY_DATA_UNSUPPORTED, BODY_PARAMETER_CONFLICT
-from .types import RequestData
+from .types import JSONCodec, RequestData
 
 
 CONTENT_TYPE = "content-type"
@@ -27,13 +26,14 @@ class BodyParameter(StrEnum):
     JSON = "json"
 
 
-def encode_body(
+def encode_body(  # noqa: WPS211 - preserve explicit keyword-only body options
     *,
     content: SyncRequestContent | object | None,
     data: RequestData,
     files: object | None,
     json: Any,
     headers: MutableMapping[str, str],
+    json_codec: JSONCodec = _json,
 ) -> RequestBody:
     source = _body_parameter(content=content, data=data, files=files, json=json)
     match source:
@@ -46,7 +46,7 @@ def encode_body(
         case BodyParameter.FILES:
             return normalize_multipart_body(data=data, files=files, headers=headers)
         case BodyParameter.JSON:
-            return RequestBody.replayable_body(_encode_json_body(json, headers))
+            return RequestBody.replayable_body(_encode_json_body(json, headers, json_codec))
 
 
 def _body_parameter(
@@ -85,6 +85,11 @@ def _encode_data_body(data: RequestData, headers: MutableMapping[str, str]) -> b
         raise TypeError(BODY_DATA_UNSUPPORTED) from exc
 
 
-def _encode_json_body(json: Any, headers: MutableMapping[str, str]) -> bytes:
+def _encode_json_body(json: object, headers: MutableMapping[str, str], codec: JSONCodec) -> bytes:
+    body: object = codec.encode(json)
+    # A proxy can spoof __class__ and pass isinstance without owning immutable bytes.
+    if not issubclass(type(body), bytes):
+        msg = "json_codec.encode() must return bytes"
+        raise TypeError(msg)
     headers.setdefault(CONTENT_TYPE, JSON_CONTENT_TYPE)
-    return orjson.dumps(json)
+    return cast("bytes", body)

@@ -15,7 +15,7 @@ from ..timeout_diagnostics import TimeoutPhase
 
 
 class TelemetryEventType(StrEnum):
-    """Telemetry event names emitted by the opt-in hook contract."""
+    """This class gives the event names for the optional telemetry hook."""
 
     REQUEST_STARTED = "request_started"
     POOL_ACQUIRE_STARTED = "pool_acquire_started"

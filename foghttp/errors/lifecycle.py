@@ -4,12 +4,12 @@ from .base import FogHTTPError
 
 
 class LifecycleError(FogHTTPError):
-    """Raised when a client is used in an invalid lifecycle state."""
+    """FogHTTP raises this error when you use a client in an incorrect lifecycle state."""
 
 
 class ClientClosedError(LifecycleError):
-    """Raised when using a closed client."""
+    """FogHTTP raises this error when you use a closed client."""
 
 
 class UnclosedClientError(ResourceWarning):
-    """Warning emitted when a client is garbage collected while open."""
+    """FogHTTP gives this warning when Python finalizes an open client in the process that made the client."""

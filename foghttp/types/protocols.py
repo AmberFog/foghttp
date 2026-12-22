@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 class RequestProtocol(Protocol):
-    """Stable request metadata shared by prepared and completed requests."""
+    """This is the stable interface for metadata in prepared requests and completed requests."""
 
     @property
     def method(self) -> str: ...
@@ -75,7 +75,7 @@ class _ResponseStatusProtocol(Protocol):
 
 
 class ResponseProtocol(_ResponseMetadataProtocol, _ResponseStatusProtocol, Protocol):
-    """Stable metadata and status behavior shared by all response modes."""
+    """This is the stable interface for metadata and status checks in all response modes."""
 
     @property
     def retry_trace(self) -> "RetryTrace | None": ...
@@ -85,7 +85,7 @@ class ResponseProtocol(_ResponseMetadataProtocol, _ResponseStatusProtocol, Proto
 
 
 class BufferedResponseProtocol(ResponseProtocol, Protocol):
-    """Stable buffered-response body behavior."""
+    """This is the stable interface for the body of a buffered response."""
 
     @property
     def content(self) -> bytes: ...
@@ -97,7 +97,7 @@ class BufferedResponseProtocol(ResponseProtocol, Protocol):
 
 
 class StreamResponseProtocol(ResponseProtocol, Protocol):
-    """Stable synchronous streaming-response behavior."""
+    """This is the stable interface for synchronous streaming responses."""
 
     def close(self) -> None: ...
 
@@ -120,7 +120,7 @@ class StreamResponseProtocol(ResponseProtocol, Protocol):
 
 
 class AsyncStreamResponseProtocol(ResponseProtocol, Protocol):
-    """Stable asynchronous streaming-response behavior."""
+    """This is the stable interface for asynchronous streaming responses."""
 
     def close(self) -> None: ...
 

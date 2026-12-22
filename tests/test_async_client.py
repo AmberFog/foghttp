@@ -2,7 +2,6 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from faker import Faker
-import orjson
 import pytest
 
 import foghttp
@@ -24,16 +23,14 @@ async def test_get_with_params_and_json_response(http_server: str) -> None:
     assert response.json()["request_line"] == "GET /users?limit=10 HTTP/1.1"
 
 
-async def test_post_json_body(http_server: str, faker: Faker) -> None:
-    payload = {"name": faker.name()}
-
+async def test_post_json_body(http_server: str) -> None:
     async with foghttp.AsyncClient() as client:
-        response = await client.post(http_server + "/users", json=payload)
+        response = await client.post(http_server + "/users", json={"name": "Zoë"})
 
     assert response.request.method == POST
     assert response.request.url == http_server + "/users"
     assert response.request.headers["content-type"] == "application/json"
-    assert response.json()["body"] == orjson.dumps(payload).decode()
+    assert response.json()["body"] == '{"name":"Zoë"}'
 
 
 async def test_post_rejects_content_and_json(http_server: str, faker: Faker) -> None:
@@ -69,17 +66,15 @@ async def test_post_string_content(http_server: str, faker: Faker) -> None:
     assert response.json()["body"] == name
 
 
-async def test_send_prepared_request(http_server: str, faker: Faker) -> None:
-    payload = {"name": faker.name()}
-
+async def test_send_prepared_request(http_server: str) -> None:
     async with foghttp.AsyncClient() as client:
-        request = client.build_request(POST, http_server + "/users", json=payload)
+        request = client.build_request(POST, http_server + "/users", json={"name": "Ada"})
         response = await client.send(request)
 
     assert response.request.method == POST
     assert response.request.url == http_server + "/users"
     assert response.request.headers["content-type"] == "application/json"
-    assert response.json()["body"] == orjson.dumps(payload).decode()
+    assert response.json()["body"] == '{"name":"Ada"}'
 
 
 async def test_send_manual_request(http_server: str, faker: Faker) -> None:

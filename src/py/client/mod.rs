@@ -38,10 +38,10 @@ use crate::py::client::options::{
 };
 use crate::py::client::policy_hooks::PythonPolicyHooks;
 use crate::py::client::process::{client_used_after_fork, current_process_id, ProcessId};
-use crate::py::client::runtime::{parse_runtime_mode, ClientRuntime};
+use crate::py::client::runtime::{parse_runtime_mode, BufferedDecoders, ClientRuntime};
 use crate::py::client::streams::{StreamDecodeOptions, StreamRegistry};
 use crate::py::client::transport::{
-    send_request, send_stream_request, TransportClients, TransportRequest,
+    send_request, send_stream_request, DecodeSchedule, TransportClients, TransportRequest,
 };
 use crate::py::response::RawResponse;
 use crate::py::stats::RawStats;
@@ -65,7 +65,7 @@ pub struct RawClient {
     future_setters: PythonFutureSetters,
     max_response_body_size: Option<usize>,
     buffered_body_budget: BufferedBodyBudget,
-    buffered_decoders: Arc<tokio::sync::Semaphore>,
+    buffered_decoders: Arc<BufferedDecoders>,
     upload_body_budget: Arc<UploadBodyBudget>,
     max_upload_buffer_bytes: usize,
     max_stream_decoded_bytes: Option<usize>,
@@ -398,6 +398,7 @@ impl RawClient {
                         max_response_body_size,
                         buffered_body_budget,
                         buffered_decoders,
+                        decode_schedule: DecodeSchedule::Standard,
                         follow_redirects,
                         max_redirects,
                         retry_policy,
@@ -508,6 +509,7 @@ impl RawClient {
                     max_response_body_size,
                     buffered_body_budget,
                     buffered_decoders,
+                    decode_schedule: DecodeSchedule::for_async(runtime.metrics().num_workers()),
                     follow_redirects,
                     max_redirects,
                     retry_policy,
@@ -628,6 +630,7 @@ impl RawClient {
                         max_response_body_size,
                         buffered_body_budget,
                         buffered_decoders,
+                        decode_schedule: DecodeSchedule::Standard,
                         follow_redirects,
                         max_redirects,
                         retry_policy,
@@ -751,6 +754,7 @@ impl RawClient {
                     max_response_body_size,
                     buffered_body_budget,
                     buffered_decoders,
+                    decode_schedule: DecodeSchedule::Standard,
                     follow_redirects,
                     max_redirects,
                     retry_policy,

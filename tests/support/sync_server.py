@@ -94,3 +94,6 @@ def _interrupt_peer(peer: socket.socket) -> None:
 
 class SyncHTTPServer(HTTPServer, SyncTCPServer):
     """HTTP request handling with the same thread and socket ownership as TCP fixtures."""
+
+    # Older Python versions queue only five connections before accept().
+    request_queue_size = max(HTTPServer.request_queue_size, 64)

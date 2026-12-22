@@ -1,79 +1,91 @@
-# Limitations
+<a id="limitations"></a>
 
-FogHTTP is an HTTP/1.1 client for Python services. Check the constraints below
-when choosing a transport, accepting user-supplied URLs or migrating an
-existing client.
+# Limits
+
+FogHTTP is an HTTP/1.1 client for Python services. Examine these limits
+before you select a transport or accept URLs from users.
 
 ## Compatibility Policy
 
-Before 0.5.0, public interfaces can change between releases. The 0.4.2
-wheel matrix covers GIL-enabled CPython 3.11 through 3.15. Linux aarch64
-is cross-built and ABI-audited. The Linux binary dependency floor is glibc
-2.17 on CPython 3.11–3.14 and 2.39 on 3.15. Free-threaded CPython needs a
+Before 0.5.0, public interfaces can change between releases. The 0.4.3 wheel
+matrix includes CPython 3.11 thru 3.15 with the GIL. The Linux wheel target is
+glibc 2.17. The release workflow builds and audits the Linux aarch64 wheel. It
+does not install this wheel in the test matrix. Free-threaded CPython must use a
 different wheel. [Platforms and wheels](./packaging.md)
 
-## Supported Today
+<a id="supported-today"></a>
 
-`Client` and `AsyncClient` support buffered requests, multipart and streaming
-uploads, and streamed responses. Reuse a client to share connections. An
-async client belongs to one event loop. [Quickstart](./quickstart.md) ·
+## Client functions
+
+With `Client` and `AsyncClient`, you can use buffered requests, multipart and
+streaming uploads and streaming responses. Use the same client to share
+connections. Use an async client on one event loop only.
+[Installation and examples](./quickstart.md) ·
 [HTTPX migration](./httpx-migration.md) · [Client lifecycle](./lifecycle.md)
 
 <a id="practical-guidance"></a>
 
-## Current Gaps And Constraints
+<a id="current-gaps-and-constraints"></a>
 
-| Area | What to plan for |
+## Configuration and limits
+
+| Function | Conditions and limits |
 | --- | --- |
-| HTTP version | HTTP/1.1 only. Omit `http_versions` or pass `["HTTP/1.1"]`. Connection caps include tracked idle keep-alive sockets. [Limits and timeouts](./timeouts.md) |
-| TLS and proxies | Targets may use HTTP or HTTPS. A proxy endpoint must use `http://`; HTTPS targets use CONNECT. SOCKS, PAC, OS proxy discovery and TLS to the proxy are unsupported. Certificate verification is mandatory. Use bundled WebPKI roots or configure CA files. [Proxies](./proxies.md) · [TLS](./tls.md) |
-| Untrusted URLs | Opt in to `SSRFPolicy` for direct requests, redirects and DNS checks. Proxy routes fail closed with this policy. [SSRF controls](./ssrf.md) |
-| Redirects and retries | Both are opt-in. A direct upload stream cannot be replayed. Use a zero-argument factory that returns a fresh stream when replay is required. Cross-origin redirects have additional credential, body and proxy restrictions. [Redirects](./redirects.md) · [Retries](./retries.md) |
-| Request bodies | Choose `json=`, `data=`, `content=` or `files=`. Multipart `files=` also accepts form fields in `data=`. Names, filenames and part content types must use printable ASCII. The transport owns framing headers such as `Host`, `Content-Length` and `Transfer-Encoding`. [Request builder](./request-builder.md) |
-| Cookies and auth | The opt-in jar is in-memory and client-owned. It omits public-suffix and browser SameSite/third-party policy. Basic auth and synchronous credential callbacks are available. Applications own OAuth flows and asynchronous token acquisition. [Cookies](./cookies.md) · [Authentication](./auth.md) |
+| HTTP version | HTTP/1.1 only. Do not set `http_versions`, or use `["HTTP/1.1"]`. Connection limits include idle keep-alive sockets that the transport monitors. [Limits and timeouts](./timeouts.md) |
+| TLS and proxies | Targets can use HTTP or HTTPS. Use `http://` for the proxy. HTTPS targets use CONNECT. FogHTTP has no SOCKS, PAC, OS proxy discovery or TLS to the proxy. FogHTTP always validates certificates. Use the WebPKI roots from FogHTTP or set CA files. [Proxies](./proxies.md) · [TLS](./tls.md) |
+| Untrusted URLs | Enable `SSRFPolicy` for direct requests, redirects and DNS checks. This policy rejects proxy routes. [SSRF controls](./ssrf.md) |
+| Redirects and retries | The default for redirects and retries is off. FogHTTP cannot send a direct upload stream again. For replay, use a zero-argument factory that returns a new stream. Cross-origin redirects have more restrictions on credentials, bodies and proxies. [Redirects](./redirects.md) · [Retries](./retries.md) |
+| Request bodies | Select `json=`, `data=`, `content=` or `files=`. Multipart `files=` also accepts form fields in `data=`. Names, filenames and part content types must use printable ASCII. The transport sets headers that control the destination and framing (for example, `Host`, `Content-Length` and `Transfer-Encoding`). [Request builder](./request-builder.md) |
+| Cookies and auth | Each client can keep a cookie jar in memory. The jar has no public-suffix list or browser rules for SameSite and third-party cookies. You can use Basic authentication and synchronous credential callbacks. Applications manage OAuth flows and asynchronous token acquisition. [Cookies](./cookies.md) · [Authentication](./auth.md) |
 | Timeouts | Set `connect` on the client. Per-request settings can change `pool`, `read`, `write` and `total`. [Timeouts](./timeouts.md) |
-| Streaming downloads | Bytes are raw by default. Opt in with `decode_content=True` for gzip, zlib-wrapped deflate or Brotli. Decoding supports up to four layers and rejects compressed 206 responses. Set `auto_accept_encoding` on the client or request to control negotiation separately. [Response streaming](./streaming.md#content-decoding) |
-| Hooks and diagnostics | Policy callbacks run synchronously and may run on transport threads. The body hook observes internally consumed redirect bodies. Use `stats()` for monitoring and `dump_*` snapshots for diagnosis. [Policy hooks](./policy-hooks.md) · [Telemetry](./telemetry.md) |
+| Streaming downloads | The default is raw bytes. For gzip, zlib-wrapped deflate or Brotli, set `decode_content=True`. For a response with a body, a decoded stream accepts a maximum of four layers and rejects compressed `206` responses. For HEAD, FogHTTP does not decode content. To control negotiation independently, set `auto_accept_encoding` on the client or request. [Response streaming](./streaming.md#content-decoding) |
+| Hooks and diagnostics | Policy callbacks are synchronous and can run on transport threads. The body hook gets a snapshot without body bytes after FogHTTP reads an intermediate redirect body. Use `stats()` for monitoring and `dump_*` snapshots for diagnosis. [Policy hooks](./policy-hooks.md) · [Telemetry](./telemetry.md) |
 
 ## Streaming Upload Memory
 
-By default, native upload buffers can hold 512 KiB per logical upload and
-16 MiB per client. A retry shares the same per-upload budget while bytes from
-an earlier attempt are still held. Caller-owned input, mutable Python
-snapshots and transport buffers can use additional memory. [Upload byte limits](./timeouts.md#upload-byte-limits)
+Default limits for native upload buffers are 512 KiB for each logical upload and
+16 MiB for each client. The upload limit for a retry includes bytes in memory from
+a previous attempt. Caller input, mutable Python snapshots and transport buffers
+can use more memory. [Upload byte limits](./timeouts.md#upload-byte-limits)
 
 ## Upload Cleanup Capacity
 
-Across all clients in a process, cleanup defaults to 4,096 reservation units
-and eight concurrently executing callbacks. A source and its distinct iterator
-can require separate units. A request can raise `LifecycleError` before taking
-ownership of a source or invoking its factory. A request's cleanup wait can
-expire while the callback still holds its reservation. [Cleanup ownership and recovery](./upload-types.md#cleanup-admission-and-execution)
+The default cleanup limits for all clients in a process are 4,096 reservation
+units and eight callbacks at the same time. A source and a different iterator can
+each use a unit. A request can cause `LifecycleError` before FogHTTP takes
+ownership of a source or calls its factory. A cleanup timeout can occur while the
+callback holds its reservation.
+[Cleanup ownership and recovery](./upload-types.md#cleanup-admission-and-execution)
 
 ## Buffered Content Decoding
 
-Buffered responses transparently decode gzip (including multiple members),
-deflate and Brotli. Successful decoding removes the consumed `Content-Encoding`
-and `Content-Length`. If a coding is unsupported, the buffered response keeps
-its original bytes and headers. Buffered deflate accepts raw streams when
-there is no valid zlib header. A valid header commits the decoder to zlib.
-A truncated stream, bad checksum or unsupported dictionary raises
-`RequestError` even if some bytes were decoded.
+FogHTTP decodes gzip, deflate and Brotli for buffered responses. This includes
+`x-gzip`, concatenated gzip members and compressed `206` responses. When FogHTTP
+completes decoding, FogHTTP removes the applicable `Content-Encoding` and
+`Content-Length`. If FogHTTP does not know a coding, the buffered response keeps
+its initial bytes and headers.
 
-The original request deadline includes waiting for a decoder and processing
-all coding layers. Live buffered decoders share a runtime-wide limit equal
-to the worker count. Body limits apply to intermediate output. Codec workspace
-uses additional memory. The transport can reuse a healthy connection after
-receiving a complete HTTP body even if decoding later fails.
+Buffered deflate accepts raw streams without a correct zlib header. If the zlib
+header is correct, the decoder uses only zlib. A truncated stream, incorrect
+checksum or unsupported dictionary causes `RequestError`. This error can occur
+after the decoder processes some bytes.
+
+The initial request deadline includes decoder waits and processing for all coding
+layers. Active buffered decoders share a runtime limit equal to the worker count.
+FogHTTP uses the body limits for the output of each coding layer. Codec workspace
+uses more memory. After the transport gets a full HTTP body, it can use a good
+connection again. A subsequent decoding error does not prevent reuse.
 [Response limits and deadlines](./timeouts.md)
 
-## Error Surface
+<a id="error-surface"></a>
+
+## Errors
 
 | Failure | Exception or handling |
 | --- | --- |
-| Invalid Python options | Usually `TypeError` or `ValueError` at configuration time. A lazy transport setup failure, such as an unreadable CA file, raises `ConfigurationError` on first use. It also inherits from `ValueError`. |
-| Transport failure before headers | `NetworkError` is a `RequestError`. A user upload factory can propagate its own exception. Only eligible transport failures enter the retry policy. |
-| Pool saturation or timeout | `PoolTimeout` for a full pending queue or expired pool wait. Body progress timeouts raise `ReadTimeout` or `WriteTimeout`. A total deadline raises `foghttp.TimeoutError`; use its phase diagnostics. A separate `ConnectTimeout` mapping is reserved. |
-| Rejected destination | `SSRFError` carries a typed `SSRFViolationReason`. |
-| Invalid compressed data | Buffered decoding raises `RequestError`. Opt-in streaming decoding raises `ResponseDecodingError` and can fail after delivering earlier chunks. |
+| Incorrect Python options | Usually `TypeError` or `ValueError` at configuration time. A transport setup error at initial use (for example, an unreadable CA file) causes `ConfigurationError`. It also inherits from `ValueError`. |
+| Transport failure before headers | `NetworkError` is a `RequestError`. A user upload factory can propagate its own exception. FogHTTP retries only the transport failures in the retry policy. |
+| Pool saturation or timeout | `PoolTimeout` for a full pending queue or expired pool wait. Body progress timeouts cause `ReadTimeout` or `WriteTimeout`. If the total deadline expires, FogHTTP raises `foghttp.TimeoutError`. Use the phase diagnostics. FogHTTP reserves `ConnectTimeout` for connection timeouts. |
+| Rejected destination | `SSRFError` has a typed `SSRFViolationReason`. |
+| Incorrect compressed data | Buffered decoding causes `RequestError`. With stream decoding on, FogHTTP raises `ResponseDecodingError`. This error can occur after you get some chunks. |
 | Body or decoder budget exhausted | `ResponseBodyTooLargeError` identifies a per-response size limit. `ResponseBodyBudgetExceededError` identifies exhausted aggregate buffering or streaming decoder memory. |

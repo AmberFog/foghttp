@@ -12,7 +12,7 @@ import foghttp
 
 
 def main() -> None:
-    with foghttp.Client(base_url="https://httpbin.org", cookies=True) as client:
+    with foghttp.Client(base_url="https://httpbin.org", cookies=True, follow_redirects=True) as client:
         client.get("/cookies/set", params={"foghttp-session": "active"}).raise_for_status()
         response = client.get("/cookies")
         response.raise_for_status()

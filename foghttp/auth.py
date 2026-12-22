@@ -19,7 +19,7 @@ Auth: TypeAlias = tuple[str, str] | AuthHook | None
 
 @dataclass(frozen=True, repr=False, slots=True)
 class AuthRequest:
-    """Immutable request snapshot passed to an enabled auth hook."""
+    """An authentication hook gets this request snapshot. The extension mapping keeps the same Python objects."""
 
     method: str
     url: str

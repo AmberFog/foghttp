@@ -1,45 +1,48 @@
 # Retry Policy
 
-Retries are off by default. Pass a `RetryPolicy` to either client to retry
-eligible response statuses and network errors before headers arrive.
+The default for retries is off. Use `RetryPolicy` with `Client` or `AsyncClient`.
+FogHTTP can retry a request after specified response statuses. A network error can
+cause a retry only before FogHTTP gets response headers.
 
 ```python
 import foghttp
 
 with foghttp.Client(retry=foghttp.RetryPolicy(retries=2)) as client:
-    response = client.get("https://api.example.com/items")
+    response = client.get("https://httpbin.org/get")
     response.raise_for_status()
+    print(response.status_code)  # 200
 ```
 
-`retries` is the number of additional sends allowed by retry decisions across
-one logical request. With no redirects, a policy with `retries=2` can therefore
-make at most three attempts. Redirect hops are bounded separately by
-`max_redirects`. The same policy contract is available on `Client` and
-`AsyncClient`, including buffered and streaming response entry points. For a
-streaming response, retries finish before the response object is exposed. Failures while the caller consumes the returned response body are not retried.
+`retries` sets the maximum number of retries for one logical request. Without
+redirects, FogHTTP can make a maximum of three attempts with `retries=2`.
+`max_redirects` sets a different limit for redirects.
+
+FogHTTP uses the same rules for buffered and streaming requests with `Client` and
+`AsyncClient`. For streams, retries stop before you get the response object.
+FogHTTP cannot retry the request if an error occurs while you read the stream.
 
 ## Defaults
 
 | Option | Default | Meaning |
 |---|---:|---|
-| `retries` | `2` | Additional attempts after the initial send. |
+| `retries` | `2` | Maximum number of retries after the initial send. |
 | `backoff` | `0.1` | Base exponential delay in seconds. |
-| `jitter` | `0.1` | Maximum random delay added to each backoff, in seconds. |
-| `retry_on.statuses` | `429`, `502`, `503`, `504` | Response statuses eligible for retry. |
-| `retry_on.exceptions` | `NetworkError` | Pre-header transport failure eligible for retry. |
-| `methods` | `GET`, `HEAD`, `OPTIONS`, `QUERY`, `TRACE` | Methods eligible for automatic retry. |
+| `jitter` | `0.1` | Maximum random delay in seconds that FogHTTP adds to each backoff. |
+| `retry_on.statuses` | `429`, `502`, `503`, `504` | Response statuses that can cause a retry. |
+| `retry_on.exceptions` | `NetworkError` | Transport failure that can cause a retry before FogHTTP gets the response headers. |
+| `methods` | `GET`, `HEAD`, `OPTIONS`, `QUERY`, `TRACE` | Methods for automatic retries. |
 
-The delay before retry number `n`, starting at zero, is
-`backoff * 2**n + uniform(0, jitter)`. A valid `Retry-After` delta or HTTP date
-on a retryable response is honored as a minimum delay. Backoff and response
-draining remain inside the request's shared `Timeouts.total` budget, including
-any redirect hops in the same logical request. Malformed `Retry-After` values
-are ignored, and accepted server delays are capped by the same duration ceiling
-as local numeric options.
+The initial value of `n` is 0. The delay is `backoff * 2**n + uniform(0, jitter)`.
+FogHTTP uses the first `Retry-After` value that it can read as seconds or an HTTP
+date. If this interval is longer, FogHTTP uses it. The maximum delay is 2147483647
+seconds. The shared `Timeouts.total` deadline includes body reads, redirects and
+delays.
 
-Pass `RetryConditions` to choose statuses and exception types.
+Use `RetryConditions` to select statuses and exception types.
 
 ```python
+import foghttp
+
 conditions = foghttp.RetryConditions(
     statuses=(429, 503),
     exceptions=(foghttp.NetworkError,),
@@ -51,111 +54,124 @@ retry = foghttp.RetryPolicy(
     jitter=0.05,
     retry_on=conditions,
 )
+
+with foghttp.Client(retry=retry) as client:
+    print(client.get("https://httpbin.org/status/503").status_code)  # 503
 ```
 
-Use an empty tuple to disable a trigger category. The current exception
-contract supports `NetworkError` only. Local upload-provider failures and
-FogHTTP timeout exceptions are not classified as retryable network failures.
-Response-body failures after headers are also not retried.
+Use an empty tuple to disable a trigger category. `NetworkError` is the only
+permitted exception type. Local upload errors and FogHTTP timeouts do not cause
+network retries. After FogHTTP gets response headers, body errors do not cause
+retries.
 
 ## Method And Body Safety
 
-`POST` is deliberately absent from the default method set. This prevents an
-automatic retry from duplicating a side effect. Applications can explicitly
-replace `methods` when the endpoint guarantees that repeating the operation is safe.
+The default method set does not include `POST`. This prevents an automatic retry
+that can cause the same side effect again. Change `methods` only for endpoints
+that guarantee a safe retry.
 
 ```python
+import foghttp
+
 retry = foghttp.RetryPolicy(methods=("GET", "PUT", "POST"))
+print(sorted(retry.methods))  # ['GET', 'POST', 'PUT']
 ```
 
-Method eligibility is necessary but not sufficient. A non-empty request body
-must also be replayable.
+FogHTTP can retry a request only if the policy includes its method. For a nonempty
+body, FogHTTP must also have a source that it can read again.
 
 | Body source | Replayable |
 |---|---|
 | `bytes`, `str`, `json=`, encoded `data=` | Yes |
 | bytes-like multipart parts | Yes |
-| zero-argument stream or multipart factory | Yes, if it returns equivalent fresh content |
+| zero-argument stream or multipart factory | Yes, if it returns a new source with equivalent contents |
 | direct iterator, async iterator, or file-like `content=` | No |
 | direct file or stream multipart part | No |
 
-RFC 10008 classifies `QUERY` as safe and idempotent, so it is enabled by
-default. A body-bearing QUERY is still retried only when its provider is
-replayable. If a matching response or network failure occurs with a
-non-replayable body, FogHTTP returns the response or raises the original error
-without a second send and records `block_non_replayable` with reason
-`non_replayable_body`.
+RFC 10008 classifies `QUERY` as safe and idempotent. Thus, the default method set
+includes QUERY. If FogHTTP cannot send the body again, it does not retry the
+request. For a matching status or network error, it records `block_non_replayable`
+with reason `non_replayable_body`. The caller gets the response or the initial
+error.
 
-There is no public `body_replayable=True` escape hatch. Use a zero-argument
-factory when a stream can be recreated safely for every attempt.
+The public API has no `body_replayable=True` parameter. If you can safely make a
+new stream for each attempt, use a zero-argument factory.
 
-## Ordering And Resources
+<a id="ordering-and-resources"></a>
 
-Retry runs inside the Rust transport policy pipeline. Redirect classification
-has priority for a response that is both a redirect and listed in retry
-statuses. Each new retry attempt reruns route selection and lightweight
-`before_send`/`on_response_headers` policy hooks.
+## Sequence and resources
 
-Before retrying a status response, FogHTTP drains its body under the configured
-read and total deadlines. A clean keep-alive connection can then return to the
-pool. A connection that fails before headers is not reused. The request slot is
-released before backoff, so sleeping retries do not occupy active transport
-capacity. Cancelling an async request cancels its pending backoff and releases
-the logical request lifecycle.
+FogHTTP makes the redirect decision before the retry decision. For each retry,
+FogHTTP selects the route again and calls the applicable `before_send` and
+`on_response_headers` hooks.
+
+Before a status retry, FogHTTP reads and discards the body. FogHTTP uses the read
+and total deadlines. If a read error occurs, FogHTTP stops. It can use a clean
+connection again. If a connection error occurs before FogHTTP gets the response
+headers, FogHTTP discards the connection.
+
+FogHTTP releases the request slot before the delay. Cancellation stops an
+asynchronous retry during this delay and releases the request resources.
 
 ## Observability
 
-A request made by a client with `RetryPolicy` exposes one immutable,
-request-scoped `RetryTrace` when transport execution returns a buffered or
-streaming response, or raises a terminal `FogHTTPError`. Responses provide it
-as `response.retry_trace`. Terminal `FogHTTPError` instances provide the same
-property. Errors raised before native transport execution are outside this
-contract. A client without a retry policy returns `None`, so the default path
-does not collect attempt history or allocate terminal trace values.
+With `RetryPolicy`, FogHTTP makes one immutable `RetryTrace` for each logical
+request. For buffered and streaming responses, use `response.retry_trace`. For a
+terminal `FogHTTPError` from the native transport, use `error.retry_trace`. An
+error before transport execution can have no trace. Without a retry policy,
+FogHTTP does not collect attempt history. The property returns `None`.
+
+For status 503, the example gives two `retry` decisions and then `stop` with
+`retries_exhausted`.
 
 ```python
-try:
-    response = client.get("https://api.example.com/items")
-except foghttp.FogHTTPError as error:
-    trace = error.retry_trace
-else:
-    trace = response.retry_trace
+import foghttp
 
-if trace is not None:
-    for attempt in trace.attempts:
-        print(attempt.attempt, attempt.decision, attempt.reason)
+retry = foghttp.RetryPolicy(retries=2, backoff=0, jitter=0)
+with foghttp.Client(retry=retry) as client:
+    try:
+        response = client.get("https://httpbin.org/status/503")
+    except foghttp.FogHTTPError as error:
+        trace = error.retry_trace
+    else:
+        trace = response.retry_trace
+
+    if trace is not None:
+        for attempt in trace.attempts:
+            print(attempt.attempt, attempt.decision, attempt.reason)
 ```
 
 | Field | Meaning |
 |---|---|
-| `attempts` | Ordered immutable tuple, bounded to at most `retries + 1` entries. |
-| `outcome` | `response` when the transport returned a response object, or `error` when it raised. |
-| `status_code` | Final response status, otherwise `None`. |
-| `error_type` | Diagnostic name of the final public exception class, otherwise `None`. |
-| `elapsed` | Total logical-request time in seconds through the returned response or error. |
+| `attempts` | Immutable tuple in attempt sequence, with a maximum of `retries + 1` entries. |
+| `outcome` | `response` if the transport returned a response object or `error` if it raised an exception. |
+| `status_code` | Last response status or `None` if there is no response. |
+| `error_type` | Diagnostic name of the last public exception class or `None` if there is no exception. |
+| `elapsed` | Time in seconds from the start of the logical request to the response or error. |
 
-Each `RetryAttempt` describes one policy cycle. Redirects stay within that
-cycle. Policy or pool errors can finish it before any socket send. The trace
-includes the terminal attempt. `decision` and `reason` are `None` if policy
-made no decision on that attempt. A terminal method restriction, replay block
-or exhaustion retains its decision and reason.
+Each `RetryAttempt` gives data for one policy cycle. Redirects stay in this cycle.
+Policy or pool errors can stop the cycle before the socket sends data. The trace
+includes the last attempt. If the policy made no decision, `decision` and `reason`
+are `None`. The trace keeps the decision and reason for a method restriction,
+replay block or retry exhaustion.
 
-Attempt numbers start at 1 and `redirect_hop` at 0. `decision_elapsed` and
-`completed_elapsed` are seconds from the start of the logical request.
-`backoff` is the selected delay. Cancellation or timeout can shorten it.
-A buffered attempt can contain both a status and a subsequent body error.
-A timeout during backoff belongs to the logical trace and leaves the preceding
-attempt intact.
+Attempt numbers start at 1 and `redirect_hop` starts at 0. `decision_elapsed` and
+`completed_elapsed` are seconds from the start of the logical request. `backoff`
+is the selected delay. Cancellation or timeout can decrease it. A buffered attempt
+can contain a status and a subsequent body error. A timeout during backoff is part
+of the logical trace and does not change the last attempt.
 
-`RetryTraceOutcome.RESPONSE` means that a response was returned, including a
-4xx or 5xx. `HTTPStatusError` retains the response trace. For a stream, the
-trace ends at headers. Cancellation can end the native task before it delivers
-any trace or events to Python. A rare failure to attach a trace reports via
-`sys.unraisablehook` while preserving the terminal request error.
+`RetryTraceOutcome.RESPONSE` means that the caller got a response. This includes
+4xx and 5xx responses. `HTTPStatusError` keeps the response trace. For streams,
+FogHTTP stops the trace at the response headers. Cancellation can stop the native
+task before it sends a trace or events to Python. If FogHTTP cannot attach a
+trace, it reports the failure with `sys.unraisablehook` and keeps the terminal
+request error.
 
-Traces expose the normalized origin, method, timings and decision fields.
-They omit paths, query strings, credentials, headers and bodies. Telemetry
-delivers `RETRY_DECISION` records when the transport returns, including the
-trigger, decision, reason, attempt, backoff and elapsed nanoseconds as of the
-decision. A later body failure can appear on the trace without changing that
-event. See [Telemetry](./telemetry.md).
+Traces show the normalized origin, method, times and decision fields. They do not
+include paths, query strings, credentials, headers or bodies.
+
+When the transport returns, telemetry sends `RETRY_DECISION` records. Each record
+includes the trigger, decision, reason, attempt, backoff and elapsed nanoseconds
+at the time of the decision. A subsequent body error can occur in the trace
+without a change to the event. Refer to [Telemetry](./telemetry.md).

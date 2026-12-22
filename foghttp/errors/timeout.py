@@ -5,7 +5,7 @@ from .base import RequestError
 
 
 class TimeoutError(RequestError):
-    """Raised when a timeout expires."""
+    """A timeout occurred for a request or a request phase."""
 
     def __init__(
         self,
@@ -38,16 +38,16 @@ class TimeoutError(RequestError):
 
 
 class ConnectTimeout(TimeoutError):
-    """Raised when connecting to the remote peer times out."""
+    """This exception is only for connection timeouts. The connector can raise NetworkError."""
 
 
 class ReadTimeout(TimeoutError):
-    """Raised when reading a response times out."""
+    """A timeout occurred while FogHTTP waited for the next frame of the response body."""
 
 
 class WriteTimeout(TimeoutError):
-    """Raised when writing a request body times out."""
+    """A timeout occurred while FogHTTP sent the body or waited for the next chunk."""
 
 
 class PoolTimeout(TimeoutError):
-    """Raised when waiting for a pooled connection times out."""
+    """The pending queue was full, or a timeout occurred before a request slot or a connection slot was available."""

@@ -1,4 +1,4 @@
-"""Manual local streaming controls; run with an explicitly installed release wheel."""
+"""Measure streaming and buffered responses with an installed release wheel."""
 
 import argparse
 import asyncio

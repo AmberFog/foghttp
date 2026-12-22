@@ -20,11 +20,13 @@ _SCHEMES_EMPTY_ERROR = "SSRFPolicy.allowed_schemes must not be empty"
 
 @dataclass(frozen=True, init=False, slots=True)
 class SSRFPolicy:
-    """Opt-in destination policy for requests that may contain untrusted URLs.
+    """You can enable this destination policy for requests that can contain untrusted URLs.
 
-    Destination allowlists narrow the targets accepted by the client. Resolved
-    DNS addresses must still be public. An exact origin containing an IP
-    literal may explicitly trust that address, including a private address.
+    With destination allowlists, the client accepts only destinations in the allowlists.
+    The client accepts only public IP addresses from DNS. If an origin in
+    ``allowed_origins`` contains an IP literal, the client can accept this address. This
+    can be a private IP address. The scheme, IP address and port must agree with the
+    entry.
     """
 
     allowed_schemes: frozenset[str]

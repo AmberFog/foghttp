@@ -29,7 +29,7 @@ def main() -> None:
         on_hook_error="warn",
     )
     with foghttp.Client(follow_redirects=True, telemetry=telemetry) as client:
-        response = client.get("https://httpbin.org/redirect-to?url=/get&token=secret")
+        response = client.get("https://httpbin.org/redirect-to?url=/get&token=demo-only")
         response.raise_for_status()
 
         print("final:", response.url)

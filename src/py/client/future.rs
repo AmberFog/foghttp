@@ -1,9 +1,8 @@
-use crate::py::client::streams::RawStreamResponse;
-use crate::py::response::RawResponse;
 use bytes::Bytes;
-use pyo3::exceptions::PyBaseException;
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes};
+use pyo3::IntoPyObjectExt;
 
 pub struct PythonFutureSetters {
     set_result_if_pending: Py<PyAny>,
@@ -37,63 +36,21 @@ impl PythonFutureSetters {
 
 pub fn cancel_python_future(loop_: &Py<PyAny>, future: &Py<PyAny>) {
     Python::attach(|py| {
-        if let Err(err) = schedule_cancel(py, loop_, future) {
+        if let Err(err) = schedule_cancel(loop_.bind(py), future.bind(py)) {
             err.write_unraisable(py, Some(future.bind(py)));
         }
     });
 }
 
-pub fn complete_python_future(
+pub fn complete_python_future<T: for<'py> IntoPyObject<'py>>(
     loop_: &Py<PyAny>,
     future: &Py<PyAny>,
     setters: &PythonFutureSetters,
-    result: PyResult<RawResponse>,
+    result: PyResult<T>,
 ) {
     Python::attach(|py| {
-        let call_result: PyResult<()> = match result {
-            Ok(response) => schedule_set_result(py, loop_, future, setters, response),
-            Err(err) => {
-                let exception = err.into_value(py);
-                schedule_set_exception_with_helper(
-                    py,
-                    loop_,
-                    future,
-                    &setters.set_exception_if_pending,
-                    exception,
-                )
-            }
-        };
-
-        if let Err(err) = call_result {
-            err.write_unraisable(py, Some(future.bind(py)));
-        }
-    });
-}
-
-pub fn complete_python_stream_future(
-    loop_: &Py<PyAny>,
-    future: &Py<PyAny>,
-    setters: &PythonFutureSetters,
-    result: PyResult<RawStreamResponse>,
-) {
-    Python::attach(|py| {
-        let call_result: PyResult<()> = match result {
-            Ok(response) => schedule_set_stream_result(py, loop_, future, setters, response),
-            Err(err) => {
-                let exception = err.into_value(py);
-                schedule_set_exception_with_helper(
-                    py,
-                    loop_,
-                    future,
-                    &setters.set_exception_if_pending,
-                    exception,
-                )
-            }
-        };
-
-        if let Err(err) = call_result {
-            err.write_unraisable(py, Some(future.bind(py)));
-        }
+        let result = result.and_then(|response| response.into_bound_py_any(py));
+        complete(loop_.bind(py), future.bind(py), setters, result);
     });
 }
 
@@ -104,119 +61,72 @@ pub fn complete_python_bytes_future(
     result: PyResult<Option<Bytes>>,
 ) {
     Python::attach(|py| {
-        let call_result: PyResult<()> = match result {
-            Ok(Some(chunk)) => schedule_set_bytes_result(py, loop_, future, setters, &chunk),
-            Ok(None) => schedule_set_none_result(py, loop_, future, setters),
-            Err(err) => {
-                let exception = err.into_value(py);
-                schedule_set_exception_with_helper(
-                    py,
-                    loop_,
-                    future,
-                    &setters.set_exception_if_pending,
-                    exception,
-                )
-            }
-        };
-
-        if let Err(err) = call_result {
-            err.write_unraisable(py, Some(future.bind(py)));
-        }
+        let result = result.map(|chunk| match chunk {
+            Some(bytes) => PyBytes::new(py, &bytes).into_any(),
+            None => py.None().into_bound(py),
+        });
+        complete(loop_.bind(py), future.bind(py), setters, result);
     });
 }
 
-fn schedule_cancel(py: Python<'_>, loop_: &Py<PyAny>, future: &Py<PyAny>) -> PyResult<()> {
-    let cancel = future.bind(py).getattr("cancel")?;
-    loop_
-        .bind(py)
-        .call_method1("call_soon_threadsafe", (cancel,))?;
-    Ok(())
-}
-
-fn schedule_set_bytes_result(
-    py: Python<'_>,
-    loop_: &Py<PyAny>,
-    future: &Py<PyAny>,
+fn complete(
+    loop_: &Bound<'_, PyAny>,
+    future: &Bound<'_, PyAny>,
     setters: &PythonFutureSetters,
-    chunk: &[u8],
-) -> PyResult<()> {
-    let chunk = PyBytes::new(py, chunk);
-    loop_.bind(py).call_method1(
-        "call_soon_threadsafe",
-        (
-            setters.set_result_if_pending.bind(py),
-            future.bind(py),
-            chunk,
+    result: PyResult<Bound<'_, PyAny>>,
+) {
+    let py = loop_.py();
+    let (setter, value) = match result {
+        Ok(value) => (&setters.set_result_if_pending, value),
+        Err(error) => (
+            &setters.set_exception_if_pending,
+            error.into_value(py).into_bound(py).into_any(),
         ),
-    )?;
-    Ok(())
+    };
+    if let Err(error) = schedule_setter(loop_, future, setter.bind(py), value) {
+        error.write_unraisable(py, Some(future));
+    }
 }
 
-fn schedule_set_none_result(
-    py: Python<'_>,
-    loop_: &Py<PyAny>,
-    future: &Py<PyAny>,
-    setters: &PythonFutureSetters,
+fn schedule_setter(
+    loop_: &Bound<'_, PyAny>,
+    future: &Bound<'_, PyAny>,
+    setter: &Bound<'_, PyAny>,
+    value: Bound<'_, PyAny>,
 ) -> PyResult<()> {
-    loop_.bind(py).call_method1(
-        "call_soon_threadsafe",
-        (
-            setters.set_result_if_pending.bind(py),
-            future.bind(py),
-            py.None(),
-        ),
-    )?;
-    Ok(())
+    let delivery = loop_.call_method1("call_soon_threadsafe", (setter, future, value));
+    check_delivery(loop_, future, delivery)
 }
 
-fn schedule_set_exception_with_helper(
-    py: Python<'_>,
-    loop_: &Py<PyAny>,
-    future: &Py<PyAny>,
-    helper: &Py<PyAny>,
-    exception: Py<PyBaseException>,
-) -> PyResult<()> {
-    loop_.bind(py).call_method1(
-        "call_soon_threadsafe",
-        (helper.bind(py), future.bind(py), exception),
-    )?;
-    Ok(())
+fn schedule_cancel(loop_: &Bound<'_, PyAny>, future: &Bound<'_, PyAny>) -> PyResult<()> {
+    let cancel = future.getattr("cancel")?;
+    let delivery = loop_.call_method1("call_soon_threadsafe", (cancel,));
+    check_delivery(loop_, future, delivery)
 }
 
-fn schedule_set_stream_result(
-    py: Python<'_>,
-    loop_: &Py<PyAny>,
-    future: &Py<PyAny>,
-    setters: &PythonFutureSetters,
-    response: RawStreamResponse,
+fn check_delivery(
+    loop_: &Bound<'_, PyAny>,
+    future: &Bound<'_, PyAny>,
+    delivery: PyResult<Bound<'_, PyAny>>,
 ) -> PyResult<()> {
-    let response = Py::new(py, response)?;
-    loop_.bind(py).call_method1(
-        "call_soon_threadsafe",
-        (
-            setters.set_result_if_pending.bind(py),
-            future.bind(py),
-            response,
-        ),
-    )?;
-    Ok(())
+    let Err(error) = delivery else { return Ok(()) };
+    let py = loop_.py();
+    // Cancellation can win between native completion and callback submission.
+    // Inspect the future only after its owner loop has stopped permanently.
+    if error.get_type(py).is(py.get_type::<PyRuntimeError>())
+        && loop_
+            .call_method0("is_closed")
+            .and_then(|v| v.extract::<bool>())
+            .unwrap_or(false)
+        && future
+            .call_method0("cancelled")
+            .and_then(|v| v.extract::<bool>())
+            .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    Err(error)
 }
 
-fn schedule_set_result(
-    py: Python<'_>,
-    loop_: &Py<PyAny>,
-    future: &Py<PyAny>,
-    setters: &PythonFutureSetters,
-    response: RawResponse,
-) -> PyResult<()> {
-    let response = Py::new(py, response)?;
-    loop_.bind(py).call_method1(
-        "call_soon_threadsafe",
-        (
-            setters.set_result_if_pending.bind(py),
-            future.bind(py),
-            response,
-        ),
-    )?;
-    Ok(())
-}
+#[cfg(test)]
+mod tests;

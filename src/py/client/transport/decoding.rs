@@ -1,5 +1,6 @@
 use super::context::RawResponseContext;
 use super::errors::response_body_error;
+use crate::core::metrics::Metrics;
 use crate::core::response::{
     BufferedBodyDecoder, BufferedDecodeStatus, CollectedBody, ResponseBody,
     ResponseBodyDecodingPlan,
@@ -9,6 +10,59 @@ use crate::py::client::timeout_diagnostics::{
     remaining_duration, timeout_error, TimeoutContext, TimeoutPhase,
 };
 use pyo3::prelude::*;
+use std::future::poll_fn;
+use std::task::Poll;
+
+// Periodically let Tokio defer the wake so ready decoders do not keep
+// the local queue busy indefinitely at the expense of sockets and timers.
+const GZIP_YIELD_INTERVAL: u8 = 4;
+
+#[derive(Clone, Copy)]
+pub(in crate::py::client) enum DecodeSchedule {
+    Standard,
+    HybridGzip,
+}
+
+impl DecodeSchedule {
+    pub(in crate::py::client) fn for_async(workers: usize) -> Self {
+        if workers > 1 {
+            Self::HybridGzip
+        } else {
+            Self::Standard
+        }
+    }
+
+    pub(super) fn for_response(self, metrics: &Metrics) -> Self {
+        // The current hop still holds its permit. Use the client count only
+        // as a scheduling hint: other requests can start or finish at any time.
+        match self {
+            Self::HybridGzip if metrics.active_requests() == 1 => Self::HybridGzip,
+            _ => Self::Standard,
+        }
+    }
+
+    fn yield_interval(self, plan: &ResponseBodyDecodingPlan) -> u8 {
+        match self {
+            Self::HybridGzip if plan.is_single_gzip() => GZIP_YIELD_INTERVAL,
+            _ => 1,
+        }
+    }
+}
+
+// Keep a cancellation point between codec calls without deferring every
+// wake to the runtime's next I/O driver turn.
+async fn reschedule() {
+    let mut yielded = false;
+    poll_fn(|cx| {
+        if yielded {
+            return Poll::Ready(());
+        }
+        yielded = true;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
+}
 
 pub(super) async fn decode_response_body(
     collected: CollectedBody,
@@ -25,12 +79,12 @@ pub(super) async fn decode_response_body(
         Some(
             tokio::time::timeout(remaining, context.buffered_decoders.acquire())
                 .await
-                .map_err(|_| timeout_error(&total, REQUEST_TOTAL_TIMEOUT))?
-                .expect("runtime decoder admission is never closed"),
+                .map_err(|_| timeout_error(&total, REQUEST_TOTAL_TIMEOUT))?,
         )
     } else {
         None
     };
+    let mut interval = context.decode_schedule.yield_interval(&plan);
     let mut decoder = BufferedBodyDecoder::new(collected, plan, context.max_response_body_size);
     if !decoding {
         return decoder
@@ -38,6 +92,7 @@ pub(super) async fn decode_response_body(
             .map_err(|error| response_body_error(&error));
     }
 
+    let mut steps = 0;
     loop {
         ensure_decode_deadline(context)?;
         let step = decoder.step();
@@ -49,7 +104,18 @@ pub(super) async fn decode_response_body(
         }
         ensure_decode_deadline(context)?;
         let status = step.map_err(|error| response_body_error(&error))?;
-        tokio::task::yield_now().await;
+        // Other clients can start decoding on this runtime after headers.
+        // Once contention is observed, defer every wake for the rest of this body.
+        if interval > 1 && context.buffered_decoders.active() > 1 {
+            interval = 1;
+        }
+        steps += 1;
+        if steps >= interval || status == BufferedDecodeStatus::Finished {
+            steps = 0;
+            tokio::task::yield_now().await;
+        } else {
+            reschedule().await;
+        }
         ensure_decode_deadline(context)?;
         if status == BufferedDecodeStatus::Finished {
             let body = decoder

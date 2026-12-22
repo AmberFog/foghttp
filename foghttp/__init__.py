@@ -1,4 +1,4 @@
-"""FogHTTP public API."""
+"""This package contains the public API for FogHTTP."""
 
 __all__ = (
     "URL",
@@ -18,6 +18,7 @@ __all__ = (
     "FogHTTPError",
     "HTTPStatusError",
     "Headers",
+    "JSONCodec",
     "LifecycleError",
     "Limits",
     "NetworkError",
@@ -147,4 +148,5 @@ from .timeouts import Timeouts
 from .tls import TLSConfig
 from .transport_state import OriginPressureState, TransportState
 from .transport_stats import TransportStats
+from .types import JSONCodec
 from .url import URL

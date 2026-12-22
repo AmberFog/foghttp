@@ -14,10 +14,11 @@ AsyncLifecycleDebugRequestMode = Literal["buffered", "stream"]
 
 @dataclass(frozen=True, slots=True)
 class AsyncLifecycleDebugConfig:
-    """Opt-in async lifecycle diagnostics.
+    """Use this configuration to enable lifecycle diagnostics for AsyncClient.
 
-    Strict mode is intended for tests and staging checks. It closes resources
-    first, then raises if `aclose()` started while async work was still active.
+    Strict mode is for tests and staging checks. In strict mode, `aclose()` closes the
+    resources first. Then, `aclose()` raises LifecycleError if asynchronous operations
+    were active when `aclose()` started.
     """
 
     strict: bool = False

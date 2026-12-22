@@ -1,4 +1,4 @@
-"""HTTP status code constants grouped by response class."""
+"""Each module contains constants for HTTP status codes in one response class."""
 
 __all__ = (
     "client_error",

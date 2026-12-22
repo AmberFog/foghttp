@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 
 
 class FogHTTPError(Exception):
-    """Base exception for all FogHTTP errors."""
+    """This class is the base exception for all FogHTTP errors."""
 
     _retry_trace: "RetryTrace | None" = None
 
@@ -18,8 +18,8 @@ class FogHTTPError(Exception):
 
 
 class RequestError(FogHTTPError):
-    """Raised when a request cannot be completed."""
+    """FogHTTP raises this error when it cannot complete a request."""
 
 
 class NetworkError(RequestError):
-    """Raised when the transport fails before response headers are available."""
+    """A transport failure occurred before the response headers were available."""

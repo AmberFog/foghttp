@@ -4,7 +4,7 @@ use crate::py::client::future::cancel_python_future;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use tokio::task::AbortHandle;
 
 pub(super) struct ActiveAsyncRequest {
@@ -79,7 +79,21 @@ pub(crate) struct RequestCompletion {
     finished: Arc<AtomicBool>,
 }
 
+pub(super) struct CompletionObserver(Weak<AtomicBool>);
+
+impl CompletionObserver {
+    pub(super) fn is_pending(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|finished| !finished.load(Ordering::Acquire))
+    }
+}
+
 impl RequestCompletion {
+    pub(super) fn observer(&self) -> CompletionObserver {
+        CompletionObserver(Arc::downgrade(&self.finished))
+    }
+
     pub(crate) fn finish(&self) -> bool {
         self.finished
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

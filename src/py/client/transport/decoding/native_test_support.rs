@@ -5,7 +5,7 @@ use crate::core::metrics::Metrics;
 use crate::core::policy::TransportRoute;
 use crate::core::response::BufferedBodyBudget;
 use crate::py::client::acquire::{AcquireGate, AcquirePermit};
-use crate::py::client::transport::context::RawResponseContext;
+use crate::py::client::runtime::BufferedDecoders;
 use crate::py::client::transport::request::{send_current_hop, RequestState, TransportRequest};
 use crate::py::client::transport::response::{raw_response, ResponseLifecycleGuards};
 use crate::py::client::transport::TransportClients;
@@ -155,11 +155,12 @@ pub(super) struct NativeClient {
     clients: TransportClients,
     acquire: AcquireGate,
     budget: BufferedBodyBudget,
-    buffered_decoders: Arc<tokio::sync::Semaphore>,
+    buffered_decoders: Arc<BufferedDecoders>,
     total_timeout: f64,
 }
 
 pub(super) struct ReadyResponse {
+    state: RequestState,
     pub response: Response<Incoming>,
     request: RawRequestInfo,
     headers: HeaderPairs,
@@ -197,7 +198,7 @@ impl NativeClient {
             clients: TransportClients::new(client, None),
             acquire: AcquireGate::new(2, None, 0, Arc::clone(&metrics)),
             budget: BufferedBodyBudget::new(Some(BODY_LIMIT * 4), Arc::clone(&metrics)),
-            buffered_decoders: Arc::new(tokio::sync::Semaphore::new(1)),
+            buffered_decoders: Arc::new(BufferedDecoders::new(1)),
             metrics,
             total_timeout,
         }
@@ -228,6 +229,7 @@ impl NativeClient {
         );
         let headers = response_headers(response.headers());
         ReadyResponse {
+            state,
             response,
             request,
             headers,
@@ -243,17 +245,8 @@ impl NativeClient {
         origin: &str,
         control: Option<&DecodeTestControl>,
     ) -> PyResult<RawResponse> {
-        let context = RawResponseContext {
-            started: ready.started,
-            total_timeout: self.total_timeout,
-            read_timeout: 10.0,
-            max_response_body_size: Some(BODY_LIMIT),
-            buffered_body_budget: self.budget.clone(),
-            buffered_decoders: Arc::clone(&self.buffered_decoders),
-            origin,
-            redirect_hop: 0,
-            decode_checkpoint: control,
-        };
+        let mut context = ready.state.response_context(ready.started, origin, 0);
+        context.decode_checkpoint = control;
         let result = raw_response(
             ready.response,
             ready.request,
@@ -286,6 +279,7 @@ impl NativeClient {
             max_response_body_size: Some(BODY_LIMIT),
             buffered_body_budget: self.budget.clone(),
             buffered_decoders: Arc::clone(&self.buffered_decoders),
+            decode_schedule: super::super::DecodeSchedule::Standard,
             follow_redirects: false,
             max_redirects: 0,
             retry_policy: None,

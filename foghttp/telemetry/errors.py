@@ -4,4 +4,8 @@ from ..errors.base import FogHTTPError
 
 
 class TelemetryHookError(FogHTTPError):
-    """Raised when a telemetry event sink fails and the policy is 'raise'."""
+    """The telemetry sink raised an exception with on_hook_error="raise".
+
+    If a request error or cancellation occurred first, FogHTTP keeps the request error or
+    cancellation.
+    """

@@ -1,8 +1,11 @@
 use super::super::test_control::{
     DecodeCheckpointEvent, DecodeCheckpointTarget, DecodeTestControl,
 };
+use super::super::DecodeSchedule;
 use crate::core::metrics::Metrics;
 use crate::core::response::{response_body_decoding_plan, BufferedBodyBudget, CollectedBody};
+use crate::py::client::acquire::AcquireGate;
+use crate::py::client::runtime::BufferedDecoders;
 use crate::py::client::transport::context::RawResponseContext;
 use flate2::write::{DeflateEncoder, GzEncoder};
 use flate2::Compression;
@@ -25,7 +28,25 @@ pub(super) fn gzip(content: &[u8]) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
-pub(super) fn encoded_case(target: DecodeCheckpointTarget) -> (Vec<u8>, &'static str) {
+pub(super) fn decode_checkpoints() -> [(DecodeCheckpointTarget, DecodeSchedule); 6] {
+    use DecodeCheckpointTarget::{BetweenLayers, Finished, Output, RawDeflate};
+    use DecodeSchedule::{HybridGzip, Standard};
+
+    let output = Output {
+        layer: 0,
+        minimum: 1,
+    };
+    [
+        (output, Standard),
+        (BetweenLayers { remaining: 1 }, Standard),
+        (RawDeflate, Standard),
+        (Finished, Standard),
+        (output, HybridGzip),
+        (Finished, HybridGzip),
+    ]
+}
+
+fn encoded_case(target: DecodeCheckpointTarget) -> (Vec<u8>, &'static str) {
     match target {
         DecodeCheckpointTarget::BetweenLayers { .. } => (gzip(&gzip(&BODY)), "gzip,gzip"),
         DecodeCheckpointTarget::RawDeflate => {
@@ -43,12 +64,26 @@ pub(super) struct ControlledDecode {
     pub release: oneshot::Sender<()>,
     pub task: JoinHandle<PyResult<crate::core::response::ResponseBody>>,
     pub metrics: Arc<Metrics>,
+    pub decoders: Arc<BufferedDecoders>,
+    pub acquire: AcquireGate,
     pub started: Instant,
 }
 
-pub(super) fn controlled_decode(target: DecodeCheckpointTarget) -> ControlledDecode {
+pub(super) async fn controlled_decode(
+    target: DecodeCheckpointTarget,
+    decode_schedule: DecodeSchedule,
+    total_timeout: f64,
+    redirect_hop: usize,
+) -> ControlledDecode {
     let (encoded, coding) = encoded_case(target);
     let metrics = Arc::new(Metrics::default());
+    let acquire = AcquireGate::new(1, None, 1, Arc::clone(&metrics));
+    let permit = acquire
+        .acquire("http://collected.example", 10.0, 0)
+        .await
+        .unwrap();
+    let decoders = Arc::new(BufferedDecoders::new(1));
+    let buffered_decoders = Arc::clone(&decoders);
     let budget = BufferedBodyBudget::new(Some(BODY_SIZE * 4), Arc::clone(&metrics));
     let mut reservation = budget.start_response();
     reservation.reserve_chunk(encoded.len()).unwrap();
@@ -64,15 +99,17 @@ pub(super) fn controlled_decode(target: DecodeCheckpointTarget) -> ControlledDec
     let task_control = Arc::clone(&control);
     let started = Instant::now();
     let task = tokio::spawn(async move {
+        let _permit = permit;
         let context = RawResponseContext {
             started,
-            total_timeout: 1.0,
+            total_timeout,
             read_timeout: 10.0,
             max_response_body_size: Some(BODY_SIZE),
             buffered_body_budget: budget,
-            buffered_decoders: Arc::new(tokio::sync::Semaphore::new(1)),
+            buffered_decoders,
+            decode_schedule,
             origin: "http://collected.example",
-            redirect_hop: 3,
+            redirect_hop,
             decode_checkpoint: Some(&task_control),
         };
         super::super::decode_response_body(collected, plan, &context).await
@@ -83,6 +120,8 @@ pub(super) fn controlled_decode(target: DecodeCheckpointTarget) -> ControlledDec
         release,
         task,
         metrics,
+        decoders,
+        acquire,
         started,
     }
 }

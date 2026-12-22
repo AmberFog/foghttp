@@ -1,5 +1,4 @@
 from faker import Faker
-import orjson
 import pytest
 
 import foghttp
@@ -31,7 +30,7 @@ async def test_async_build_request_prepares_request_without_transport(
 
 
 async def test_sync_and_async_build_request_have_same_prepared_request(faker: Faker) -> None:
-    payload = {"name": faker.name()}
+    payload = {"name": "Ada"}
     url = "HTTPS://Example.COM:443/users?debug=1#profile"
     headers = foghttp.Headers([("Accept", "application/json"), ("X-Trace", faker.word())])
     params = [("tag", "rust"), ("tag", "python"), ("q", "fog http")]
@@ -55,7 +54,7 @@ async def test_sync_and_async_build_request_have_same_prepared_request(faker: Fa
         )
 
     expected_url = "https://example.com/users?debug=1&tag=rust&tag=python&q=fog+http#profile"
-    expected_body = orjson.dumps(payload)
+    expected_body = b'{"name":"Ada"}'
 
     assert sync_request.method == POST
     assert async_request.method == POST

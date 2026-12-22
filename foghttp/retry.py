@@ -25,7 +25,7 @@ _STATUSES_RANGE_ERROR = "RetryConditions.statuses must contain values between 10
 
 @dataclass(frozen=True, init=False, slots=True)
 class RetryConditions:
-    """Response and exception conditions that can trigger a retry decision."""
+    """These status codes and exception types can cause a retry decision."""
 
     statuses: frozenset[int]
     exceptions: tuple[type[NetworkError], ...]
@@ -42,7 +42,7 @@ class RetryConditions:
 
 @dataclass(frozen=True, init=False, slots=True)
 class RetryPolicy:
-    """Opt-in retry policy applied inside the Rust transport pipeline."""
+    """You can enable this retry policy in the Rust transport pipeline."""
 
     retries: int
     backoff: float

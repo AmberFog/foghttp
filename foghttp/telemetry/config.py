@@ -14,11 +14,10 @@ _INVALID_HOOK_ERROR_POLICY = "on_hook_error must be 'raise', 'warn', or 'ignore'
 
 @dataclass(frozen=True, slots=True)
 class TelemetryConfig:
-    """Opt-in telemetry hook configuration.
+    """Use this configuration to enable the telemetry hook.
 
-    The default hook error policy is development-strict. Production exporters
-    usually should use "warn" or "ignore" to avoid breaking HTTP requests from
-    observer failures.
+    The defaults are sink=None and on_hook_error="raise". Use "warn" for a RuntimeWarning.
+    Use "ignore" to ignore sink errors.
     """
 
     sink: TelemetryEventSink | None = None

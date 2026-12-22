@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 
 class RequestSpan:
-    """Own one terminal attempt, without retaining the request or its context."""
+    """This class tries to complete a span only one time. It does not keep the request or the request context."""
 
     __slots__ = ("_report_failure", "_span")
 

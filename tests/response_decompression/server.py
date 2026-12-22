@@ -11,6 +11,7 @@ from typing import Self, TypeAlias
 from urllib.parse import urlsplit
 
 from foghttp.status_codes.client_error import NOT_FOUND
+from foghttp.status_codes.redirect import FOUND
 from foghttp.status_codes.success import OK, RESET_CONTENT
 from tests.support.sync_server import SyncHTTPServer
 
@@ -20,6 +21,7 @@ from .constants import (
     DECODED_TOO_LARGE_BODY,
     DECODED_TOO_LARGE_PATH,
     GZIP_ENCODING_PATH,
+    GZIP_REDIRECT_PATH,
     INVALID_GZIP_BODY,
     INVALID_GZIP_PATH,
     MULTIPLE_ENCODING_FIELDS_PATH,
@@ -30,7 +32,7 @@ from .constants import (
     UNSUPPORTED_ENCODING_PATH,
     ZLIB_DEFLATE_ENCODING_PATH,
 )
-from .payloads import compressed_body, gzip_body, multiple_encoding_fields_body
+from .payloads import GZIP_INTEGRITY_BODIES, compressed_body, gzip_body, multiple_encoding_fields_body
 
 
 SERVER_HOST = "127.0.0.1"
@@ -99,7 +101,16 @@ class ResponseDecompressionHandler(BaseHTTPRequestHandler):
             self._write_encoded_metadata_response(RESET_CONTENT, content_encoding="gzip")
             return
 
-        self._write_empty_response(NOT_FOUND)
+        body = GZIP_INTEGRITY_BODIES.get(path)
+        if body is None:
+            self._write_empty_response(NOT_FOUND)
+        else:
+            self._write_response(
+                body,
+                content_encoding="gzip",
+                keep_alive=True,
+                location=GZIP_ENCODING_PATH if path == GZIP_REDIRECT_PATH else None,
+            )
 
     def do_HEAD(self) -> None:
         path = urlsplit(self.path).path
@@ -122,13 +133,18 @@ class ResponseDecompressionHandler(BaseHTTPRequestHandler):
         *,
         content_encoding: ContentEncodingHeader,
         write_body: bool = True,
+        keep_alive: bool = False,
+        location: str | None = None,
     ) -> None:
-        self.send_response(OK)
+        self.send_response(OK if location is None else FOUND)
+        if location is not None:
+            self.send_header("location", location)
         self.send_header("content-type", BODY_CONTENT_TYPE)
         for value in _content_encoding_values(content_encoding):
             self.send_header("content-encoding", value)
         self.send_header("content-length", str(len(body)))
-        self.send_header("connection", "close")
+        if not keep_alive:
+            self.send_header("connection", "close")
         self.end_headers()
         if write_body:
             self.wfile.write(body)

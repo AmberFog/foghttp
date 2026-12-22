@@ -4,4 +4,4 @@ from .base import FogHTTPError
 
 
 class ConfigurationError(FogHTTPError, ValueError):
-    """Raised when lazy client transport setup fails."""
+    """FogHTTP could not configure the transport or OpenTelemetry tracing."""

@@ -1,60 +1,81 @@
-# Streaming Boundary Copy Experiment
+<a id="streaming-boundary-copy-experiment"></a>
 
-This historical experiment tested one download optimization: passing an owned
-Rust frame to Python removed a copy. Median conversion time for single 64 KiB
-frames fell from 1,742 ns to 667 ns. Whole-response throughput varied by
-workload. For current client comparisons, see [Benchmarks](./benchmarks.md).
+# Copy experiment at the streaming boundary
 
-The candidate added the download patch from TASK-324 to baseline commit
-`5a60ffd35f9d861064877a6cda401daf60e2cf03`. Upload observations
-below describe those builds.
+This experiment removed one copy of a Rust frame at the Python boundary. For one
+64 KiB frame, the median conversion time decreased from 1,742 ns to 667 ns. For
+two frames with a total size of 256 KiB, the median increased by 9.7%. The
+measurement ranges overlap for two frames. These data do not show a general
+improvement in HTTP throughput. For client comparisons, refer to
+[Benchmarks](./benchmarks.md).
 
-## Protocol Chosen Before Candidate Measurements
+The candidate included the download patch from TASK-324 on baseline commit
+`5a60ffd35f9d861064877a6cda401daf60e2cf03`. The upload observations are for these
+builds.
 
-Primary metric: boundary conversion nanoseconds for single 64/256 KiB payloads.
-The baseline pilot used three fresh processes: 64 KiB 1776-1927 ns, 256 KiB
-6923-6950 ns. Require a repeatable improvement exceeding that variation, with
-10% as the practical minimum for this experiment. Coalesced and 4 KiB paths are
-controls, not an opportunity to select whichever metric improves most.
+<a id="protocol-chosen-before-candidate-measurements"></a>
 
-Whole-stream pilot (64 KiB, concurrency 1) varied by about 6% in throughput
-and 9% in first-item latency. Investigate disjoint before/after ranges with a
-throughput loss over 10%, first-item increase over the larger of 20%/100 us,
-or retained/peak client memory increase over 2 MiB at concurrency 1 and 10 MiB
-at concurrency 10. These are local investigation thresholds, not API guarantees
-or shared-CI timing gates. Report noisy/overlapping results without claiming
-an end-to-end speedup. Allow one noise-explained rerun, then stop.
+## Measurement protocol before the candidate tests
 
-Use release builds, the same host/toolchain, CPython 3.14.0 and locked orjson
-3.11.9. The ignored Rust measurement calls the production ready-frame coalescer
-and PyO3 byte constructor; its initial frame handoff matches `read_next_chunk`
-(`to_vec()` on baseline, owned `Bytes` on candidate). It excludes transport,
-future scheduling and fixture allocation, not the initial conversion. This
-is a focused conversion microbenchmark, not full request throughput.
+The primary metric was boundary conversion time in nanoseconds for one frame of 64
+or 256 KiB. The baseline pilot used three new processes. The ranges were 1776 to
+1927 ns for 64 KiB and 6923 to 6950 ns for 256 KiB. The acceptance criterion was a
+repeatable improvement of more than this variation and a minimum of 10%. The
+coalesced and 4 KiB tests were controls. They could not replace the primary
+metric.
 
-The Python control runs use installed wheels in isolated environments and
-`-I`, a separate local server process, a reused explicit client, equal warmup,
-and fresh client processes per scenario/repetition. Measure 1 MiB responses
-with 4/64/256 KiB wire chunks, sync/async, concurrency 1/10; add 64 KiB drip,
-first-chunk close, lines and buffered controls. Record raw output, build and
-extension identities. RSS includes the client interpreter/runtime, not the
-server; it is not an allocation counter or a proof of leak absence.
+In the full stream pilot (64 KiB, concurrency 1), throughput changed by
+approximately 6%. First-item latency changed by approximately 9%. For ranges
+without overlap, the team set these local thresholds for investigation.
+
+- Throughput decreases by more than 10%.
+
+- First-item latency increases by more than 20% and by more than 100 us.
+
+- Retained or peak client memory increases by more than 2 MiB at concurrency 1 or
+  10 MiB at concurrency 10.
+
+These thresholds give no API guarantees and are not for shared CI. If the results
+have noise or overlap, record them without a claim about end-to-end speed. For
+measurement noise, do the test again only one time. Then, stop.
+
+Use release builds, the same host and toolchain, CPython 3.14.0 and orjson 3.11.9
+from the lockfile. The Rust measurement test has the `ignored` status. It calls
+the production coalescer for ready frames and the PyO3 byte constructor. Its
+initial frame handoff agrees with `read_next_chunk` (`to_vec()` for the baseline,
+owned `Bytes` for the candidate). The test includes the initial conversion. It
+does not measure transport, future scheduling, fixture allocation or full request
+throughput.
+
+The Python controls use installed wheels in isolated environments with `-I`. Each
+test uses a different server process, the same client for related requests and the
+same warmup. Use a new client process for each test and repetition.
+
+Measure 1 MiB responses with 4, 64 and 256 KiB wire chunks. Do tests with
+synchronous and asynchronous clients at concurrency 1 and 10. Add 64 KiB controls
+for drip, first-chunk close, lines and buffered responses. Record raw output,
+build identity and extension identity. RSS includes the client interpreter and
+runtime and does not include the server. RSS does not give allocation counts or
+show that there are no leaks.
 
 ## Results
 
-Three paired fresh-process repetitions, alternating baseline/candidate order,
-completed after the correctness checks, with no concurrent agent-run builds
-or test suites. Raw samples:
+After the correctness checks, each test ran three times in pairs of new processes.
+The baseline and candidate changed positions for each pair. The agents ran no
+other builds or tests at the same time. For raw samples, refer to
 [conversion](streaming-boundary-conversion.csv) and
-[HTTP controls](streaming-boundary-controls.csv). The controls contain 168 runs
-(28 cases x 2 builds x 3 repetitions). All reported zero connection-open
-failures and zero active requests after the measured batch; intentional early
-close is allowed to increment aborted/failed request counters.
+[HTTP controls](streaming-boundary-controls.csv).
+
+The controls include 168 runs (28 cases x 2 builds x 3 repetitions). Each run
+reported zero failures to open a connection and zero active requests after the
+measurement batch. An intentional close before EOF can increase the counters for
+aborted requests and failures.
 
 ### Boundary Conversion
 
-Nanoseconds per output chunk, median (minimum-maximum); negative delta is faster.
-Sizes describe the total output, split evenly for the two-frame case.
+The table shows the median time in nanoseconds for each output chunk (minimum to
+maximum). If the delta is negative, the time decreased. Sizes are for the total
+output. In tests with two frames, each frame supplies half of the output.
 
 | KiB | Frames | Baseline ns | Candidate ns | Time delta |
 | --- | --- | --- | --- | --- |
@@ -65,17 +86,20 @@ Sizes describe the total output, split evenly for the two-frame case.
 | 256 | 1 | 6818.5 (6598.2-6850.6) | 3284.1 (3236.0-3766.2) | -51.8% |
 | 256 | 2 | 6539.8 (6452.1-6850.8) | 7173.6 (6415.8-7753.6) | +9.7% |
 
-Accept the download optimization for its single-frame boundary gain. Do not
-claim a universal gain: the 256 KiB two-frame control has a slower median and
-overlapping ranges, so that coalesced result is inconclusive.
+The single-frame results were sufficient for acceptance of the download change.
+The two-frame control at 256 KiB has a slower median and the ranges overlap. These
+data do not show if the time changed for the coalesced frames.
 
-### Whole-Stream Controls
+<a id="whole-stream-controls"></a>
 
-Deltas of medians: delivered-data throughput, first-item latency in microseconds,
-peak client RSS and RSS after client close in MiB. First-item latency for the
-buffered control means complete-response latency. Lines omit delimiters from
-the delivered-data count; partial-close bytes depend on transport chunking.
-Compare only within a case, never throughput across these modes.
+### Full-stream controls
+
+The table shows differences between medians for throughput, first-item latency in
+microseconds and client RSS in MiB. The RSS columns give peak RSS and RSS after
+client close. For buffered responses, first-item latency is the time to get the
+full response. The line count in bytes does not include delimiters. For a partial
+read, the transport chunk size can change the byte count. Compare throughput only
+for the same test and mode.
 
 | Client / mode / wire bytes / concurrency | Throughput | First item us | Peak MiB | After close MiB |
 | --- | --- | --- | --- | --- |
@@ -108,38 +132,43 @@ Compare only within a case, never throughput across these modes.
 | async / buffered / 65536 / 1 | +1.4% | -11 | +0.11 | +0.08 |
 | async / buffered / 65536 / 10 | +2.2% | -33 | +2.19 | +2.22 |
 
-None of the predetermined disjoint-range investigation thresholds fired.
-These are small local controls, not evidence of a general HTTP speedup.
-In particular, sync early-close throughput has a -14% median but overlapping
-ranges: 20.18-24.35 MiB/s baseline versus 19.57-24.95 candidate. Completed
-early-close requests similarly range 2624-3150/s versus 2539-3244/s; classify
-this as noisy, not a demonstrated regression or improvement.
+For ranges without overlap, no difference was more than the investigation
+threshold. These small local controls do not show that HTTP throughput increased
+in general. The median throughput change for synchronous close before EOF at
+concurrency 1 was -14%. The ranges overlap (20.18 to 24.35 MiB/s for the baseline
+and 19.57 to 24.95 MiB/s for the candidate). The rates for requests that stopped
+after the first chunk were 2624 to 3150/s and 2539 to 3244/s. These ranges do not
+show a clear change in performance.
 
-The sync full-stream RSS increase is real in these samples, about 0.5-1.2 MiB
-at concurrency 1 and 1.9-4.1 MiB at concurrency 10. It stays within the
-preselected local memory budget, but fewer copies must not be marketed as
-lower RSS. RSS cannot attribute this to retained Hyper backing versus allocator
-reuse. Async byte-stream memory is neutral or lower in this run. Higher
-concurrency and platform-specific allocator behavior remain release-level
-profiling risks. No ambiguous result was repeatedly rerun.
+For full synchronous streams, RSS increased approximately 0.5 to 1.2 MiB at
+concurrency 1 and 1.9 to 4.1 MiB at concurrency 10. RSS increased by less than the
+specified local memory threshold. The copy count does not show if RSS decreased.
+RSS cannot identify the cause of the change (Hyper storage in memory or allocator
+reuse).
+
+For asynchronous byte streams, memory use was the same or less in this run. Higher
+concurrency and different platform allocators are risks for release profiling. If
+the results were not clear, the team did the test again a maximum of one time.
 
 ### Build Identity And Reproduction
 
-- Host: macOS 26.6.2 arm64; Rust 1.95.0, default release profile/system allocator.
-- Both measured Python environments: CPython 3.14.0, orjson 3.11.9.
-- Dependency pins: Cargo.lock and uv.lock unchanged; PyO3 0.29.0, bytes 1.12.0,
-  Tokio 1.52.3, stable ABI floor CPython 3.11.
-- Baseline wheel SHA-256:
+- The host used macOS 26.6.2 arm64, Rust 1.95.0, the default release profile and
+  the system allocator.
+- The two Python environments used CPython 3.14.0 and orjson 3.11.9.
+- The builds used the same `Cargo.lock` and `uv.lock`, PyO3 0.29.0, bytes 1.12.0
+  and Tokio 1.52.3. The minimum stable ABI version was CPython 3.11.
+- The baseline wheel SHA-256 was
   `8b86ee79b121e8ab7bd9736b795fe08dd0f7fb502c5db31812c39a237981bb12`.
-- Candidate wheel SHA-256:
+- The candidate wheel SHA-256 was
   `c4ada7c7093d0e9418537b39d8b0ba737d6a4110c7ce0300752453e97eeb5be5`.
-- Original JSON logs, wheel environments and compiled measurement executables
-  are local ignored artifacts under `target/task324/`; the CSV files retain
-  the numeric samples without host-specific paths. Each original control log
-  records the actually imported extension path inside its installed-wheel
-  environment, never the source-tree extension.
+- The local directory `target/task324/` was for JSON logs, wheel environments and
+  compiled measurement programs. Git ignores these files. The CSV files contain
+  the numeric samples without host paths. Each initial control log gives the
+  imported extension path in the installed wheel environment. The tests did not
+  import the extension from the source tree.
 
-Build each checkout with the same interpreter/toolchain:
+Use the same interpreter and toolchain for the two historical checkouts. These
+commands are for this experiment.
 
 ```bash
 uv run --frozen --extra dev --with "maturin>=1.7,<2" maturin build --release --locked --out target/task324/build --interpreter .venv/bin/python
@@ -149,71 +178,78 @@ target/task324/env/bin/python -I scripts/measure_streaming_boundary.py --client 
 cargo test --release --locked measure_streaming_boundary_conversion -- --ignored --nocapture
 ```
 
-For the baseline microbenchmark, add only the ignored measurement function to
-the baseline's existing state tests, keeping its initial `data.to_vec()`
-handoff; the candidate uses `data.clone()` to supply an owned frame. The latter
-also pays a refcount operation that a real moved frame avoids. The production
-coalescer and PyO3 constructor are called in both binaries. Save the compiled
-test executable for each build and alternate them without rebuilding inside
-the timing loop. Each case processes 256 MiB for warmup, then 256 MiB measured.
-No allocator-count or retained-memory claim is inferred from copy counting.
+For the baseline microbenchmark, add only the ignored measurement function to the
+baseline state tests. Keep the initial `data.to_vec()` handoff. The candidate uses
+`data.clone()` to supply an owned frame. This adds a reference count operation
+that does not occur when the transport moves a frame. The two binaries call the
+production coalescer and PyO3 constructor.
 
-For HTTP controls, use both clients and concurrency 1/10. Bytes uses each of
-4/64/256 KiB; the four other modes use 64 KiB. Use 128 rounds at concurrency 1
-and 32 at concurrency 10 for bytes/buffered, 8 rounds for lines, and 16 for
-drip/close, always two concurrent warmup rounds. Run each case/build in a
-fresh process three times, alternating build order. Preserve failures rather
-than dropping samples.
+Save the compiled test program for each build. Change the build sequence for each
+pair of measurements. Do not build the programs again in the measurement loop.
+Each test processes 256 MiB for warmup and 256 MiB for measurement. Copy counts do
+not give allocation counts or retained memory.
+
+For HTTP controls, use the two clients at concurrency 1 and 10. For bytes, use 4,
+64 and 256 KiB. For the four other modes, use 64 KiB. For bytes and buffered
+responses, use 128 rounds at concurrency 1 and 32 at concurrency 10. Use 8 rounds
+for lines and 16 for drip and close.
+
+Do two warmup rounds in sequence. Use the specified concurrency for each round.
+Run each test three times for each build in new processes. Change the build
+sequence for each pair. Keep all samples with failures.
 
 ### Validation
 
-- Rust: fmt, clippy with warnings denied, 252 tests; the manual measurement
-  is separately ignored in normal test runs and explicitly executed above.
-- MSRV 1.88: 252 tests and all-target/all-feature check.
-- Python 3.14: targeted streaming/boundary/cancellation/lifecycle 155 tests;
-  complete coverage run 1774 tests, followed by the passing 98% coverage gate.
-- Pre-commit on all task files; project mypy (177 files) plus the measurement
-  script checked separately.
-- Release abi3 wheel build and strict abi3audit: no violations or mismatches.
-  Canonical installed-wheel smoke passed on CPython 3.11, 3.12, 3.13 and 3.14.
-- Linux/manylinux and the full pytest runs on Python 3.11-3.13 remain CI
-  validation, not locally claimed passes.
+- The Rust checks included fmt, Clippy with warnings as errors and 252 tests. The
+  manual measurement ran independently of the standard test suite.
+- MSRV 1.88 checks included 252 tests and a check of all targets and features.
+- Python 3.14 passed 155 tests for streaming, boundary behavior, cancellation and
+  lifecycle. The full suite of 1774 tests gave the necessary 98% coverage.
+- Pre-commit passed for all task files. The mypy checks included 177 project
+  files. The team also used mypy independently for the measurement script.
+- The release abi3 wheel build and strict abi3audit showed no violations or
+  mismatches. The installed wheel passed the smoke test on CPython 3.11, 3.12,
+  3.13 and 3.14.
+- The Linux/manylinux checks and full pytest runs on Python 3.11 thru 3.13 were CI
+  checks without local results.
 
 ## Ownership And Scope
 
 | Path | Baseline | Candidate / disposition |
 | --- | --- | --- |
-| Sync download | Hyper `Bytes` -> copied `Vec` -> copied Python `bytes` | Owned `Bytes` crosses the existing oneshot; `PyBytes::new` copies once after the detached wait and after the state lock is released. |
-| Async single-frame download | Same full-payload copies, followed by scheduled future delivery | Owned `Bytes` stays in Rust until Python attachment; the existing future setter receives an independent Python copy. |
-| Async coalesced download | Eager first-frame copy plus extension/reallocation, then Python copy | Lazily allocate `BytesMut` for the first two ready frames, extend within unchanged limits, freeze without copying, then construct Python `bytes`. Coalesced delivery is not advertised as one-copy. |
-| Immutable upload | Normalization keeps `bytes`; every raw send attempt copies into Rust storage | Unchanged. PyO3's optional owner-backed conversion is a candidate, not an accepted optimization. |
-| Mutable/view upload | Snapshot during normalization, then raw send copy; queue-full retries can repeat the latter | Unchanged. Retaining a Python owner would widen the lifetime/finalization review and require its own measured benefit. Readonly views do not imply immutable backing. |
+| Sync download | Hyper `Bytes` -> copied `Vec` -> copied Python `bytes` | Owned `Bytes` goes through the oneshot channel. After the detached wait and release of the state lock, `PyBytes::new` copies the data one time. |
+| Async single-frame download | Same full payload copies, then scheduled future delivery | Owned `Bytes` stays in Rust until Python attachment. The future setter gets a new Python copy. |
+| Async coalesced download | The transport immediately copies the initial frame. Buffer extension or reallocation occurs before the Python copy. | For two ready frames, Rust allocates `BytesMut`. It extends the buffer with the same limits and freezes it without a copy. Then, PyO3 makes Python `bytes`. This path can use more than one copy. |
+| Immutable upload | Normalization keeps `bytes`. Each raw send attempt copies the data into Rust storage. | No change. The experiment did not select the optional owner-backed conversion in PyO3. |
+| Mutable upload or view | Snapshot at normalization, then a copy for the raw send. Retries for a full queue can copy the data again. | No change. With a Python owner, a larger review of lifetime and finalization and a measured benefit are necessary. A read-only view can have mutable storage. |
 
-Upload was evaluated at the ownership/copy-map level and not selected for
-implementation. No upload performance or safety improvement is claimed.
-Text decoding, line splitting, pooling, drivers, cancellation and pressure
-policy are not rewritten. No public signature, dependency feature, MSRV or
-Python-version change is needed.
+The upload review included ownership and copies only. The experiment did not
+change uploads or measure improvements in upload performance or safety. It did not
+change text decoding, line separation, pooling, drivers, cancellation or pressure
+policy. Public signatures, dependency features, MSRV and Python versions stayed
+the same.
 
-The native ownership forms come from existing dependencies:
-[PyO3 0.29.0](https://github.com/PyO3/pyo3/blob/v0.29.0/src/types/bytes.rs)
-and [bytes 1.12.0](https://github.com/tokio-rs/bytes/blob/v1.12.0/src/bytes_mut.rs).
-The existing separate benchmark harness remains the release-level comparison;
-this small dev-only control script isolates installed builds and the selected
-wire chunk sizes without modifying that harness or its release process.
+The native ownership types come from
+[PyO3 0.29.0](https://github.com/PyO3/pyo3/blob/v0.29.0/src/types/bytes.rs) and
+[bytes 1.12.0](https://github.com/tokio-rs/bytes/blob/v1.12.0/src/bytes_mut.rs).
+The release comparison uses the benchmark harness. The development script does
+tests with installed builds and selected wire chunk sizes independently. It does
+not change the harness or the release process.
 
 ## Correctness Evidence
 
-- Rust coalescer tests: data before deferred errors, EOF, pending, byte target,
-  frame cap and no-copy ownership of a single sliced frame after owner drop.
-- Python sync/async tests: retained chunks remain `bytes` with exact content
-  after later reads and response/client close.
-- Existing streaming, GIL, cancellation and lifecycle tests: first data before
-  tail release, empty EOF, read timeout, close/cancel during pending reads,
-  rejected registration, error delivery, resource release and recovery.
+- Rust coalescer tests include data before deferred errors, EOF, pending, byte
+  target and frame limit. They also show that a sliced frame keeps its data
+  without a copy after release of the owner.
+- Python synchronous and asynchronous tests show that chunks keep their `bytes`
+  type and contents after subsequent reads and response or client shutdown.
+- Streaming, GIL, cancellation and lifecycle tests include initial data before
+  tail release, empty EOF and read timeout. They also include close and
+  cancellation during pending reads, rejected registration, error delivery,
+  resource release and recovery.
 
-The native state-transition and lock order are unchanged. A single frame may
-temporarily retain its larger Hyper backing allocation until the boundary
-copy; it cannot keep that storage alive through user-retained Python chunks.
-RSS controls check for practical regression, not arbitrary-workload memory
-bounds or the separate early-close memory investigation.
+The experiment did not change the native state transitions or lock sequence. One
+frame can keep a larger Hyper allocation until the boundary copy. Python chunks
+that the user keeps cannot extend the lifetime of this storage. The RSS data are
+only for these workloads. The memory investigation for close before EOF has a
+different scope.

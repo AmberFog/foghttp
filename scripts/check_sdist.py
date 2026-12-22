@@ -25,7 +25,9 @@ def main() -> int:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Rebuild and smoke-test an exact FogHTTP sdist.")
+    parser = argparse.ArgumentParser(
+        description="Build a wheel from the specified FogHTTP sdist. Do a smoke test of the wheel.",
+    )
     parser.add_argument("--dist-dir", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--candidate-sha", required=True)

@@ -1,4 +1,6 @@
-# Getting Started
+<a id="getting-started"></a>
+
+# Installation and examples
 
 ## Install
 
@@ -6,24 +8,37 @@
 python -m pip install foghttp
 ```
 
-These docs cover FogHTTP 0.4.2 on GIL-enabled CPython 3.11 through 3.15.
-Pip installs the latest compatible published release. The examples below
-call `httpbin.org`, which echoes what it receives.
+These instructions are for FogHTTP 0.4.3 with CPython 3.11 thru 3.15 and the GIL.
+This command installs a FogHTTP release. For the available wheels, refer to
+[Packaging](./packaging.md).
 
 <a id="install-for-development"></a>
 
-To build a source checkout, follow [Development setup](../CONTRIBUTING.md#development-setup).
-For wheel availability, see [Packaging](./packaging.md).
+For this checkout, install [Rust](../CONTRIBUTING.md#development-setup).
+In a new virtual environment, use `python -m pip install .` from the repository root.
+For all Python examples in these guides, use
+`python -m pip install ".[prometheus,opentelemetry]" msgspec`.
 
-## Basic Request
+## Examples
+
+Save each Python block in a different file (for example, `demo.py`).
+Use `python demo.py` in the environment with FogHTTP.
+The examples send test data to `https://httpbin.org`. Do not send secrets.
+For full programs, refer to [Examples](../examples/README.md).
+
+<a id="basic-request"></a>
+
+## GET request
 
 <a id="base-url"></a>
 <a id="query-parameters"></a>
 
-Open a client, send a GET and check the status before parsing the JSON.
-With `base_url` set, a relative path such as `"get"` uses that service.
+Send a GET request. Before you use `response.json()`, use
+`response.raise_for_status()`. For status codes 400 thru 599,
+`response.raise_for_status()` raises `HTTPStatusError`. If you set `base_url`,
+FogHTTP uses the specified service for relative paths (for example, `"get"`).
 
-**Sync**
+**Client**
 
 ```python
 import foghttp
@@ -34,7 +49,7 @@ with foghttp.Client(base_url="https://httpbin.org") as client:
     print(response.json()["args"])  # {'page': '1'}
 ```
 
-**Async**
+**AsyncClient**
 
 ```python
 import asyncio
@@ -46,7 +61,7 @@ async def main() -> None:
     async with foghttp.AsyncClient(base_url="https://httpbin.org") as client:
         response = await client.get("get", params={"page": 1})
         response.raise_for_status()
-        print(response.json()["args"])
+        print(response.json()["args"])  # {'page': '1'}
 
 
 asyncio.run(main())
@@ -54,8 +69,8 @@ asyncio.run(main())
 
 <a id="client-lifecycle"></a>
 
-Reuse the client for the lifetime of a script, worker or application.
-Leave its context when all requests have finished. [Client lifecycle](./lifecycle.md)
+Use the same client for all related requests. After the last request, exit the
+client context. [Client lifecycle](./lifecycle.md)
 
 ## JSON Body
 
@@ -72,15 +87,19 @@ with foghttp.Client(base_url="https://httpbin.org") as client:
 <a id="form-data"></a>
 <a id="raw-content"></a>
 
-Use `data=` for form fields, `content=` for raw or streaming bodies and
-`files=` for multipart uploads. A direct stream is consumed once. If the
-retry or redirect policy permits replay, a factory can provide a fresh
-stream for each attempt. [Body options](./request-builder.md) · [Upload ownership and replayability](./upload-types.md)
+For form fields, use `data=`. For raw bodies or streaming bodies, use `content=`.
+For multipart uploads, use `files=`. FogHTTP cannot send a direct stream again.
+For retries or redirects that send the body again, use a stream factory.
+[Request body types](./request-builder.md) ·
+[Upload ownership and replayability](./upload-types.md)
 
-## Streaming Response
+<a id="streaming-response"></a>
 
-Use `stream()` when the body should be consumed incrementally. Read inside
-the response context so that leaving early also releases the request slot.
+## Response streaming
+
+Use `stream()` to read the body in parts. Read the body in the `with` block. If
+you stop before the end of the body, the context manager closes the stream when
+you exit the block.
 
 ```python
 import foghttp
@@ -89,22 +108,22 @@ with foghttp.Client() as client:
     with client.stream("GET", "https://httpbin.org/stream/3") as response:
         response.raise_for_status()
         for line in response.iter_lines():
-            print(line)
+            print(line)  # The example prints three JSON records.
 ```
 
 <a id="buffered-response-decoding"></a>
 
-In async code use `async with client.stream(...)` and `async for` over
-`response.aiter_lines()`. For gzip, deflate or Brotli streams, pass
+In async code, use `async with client.stream(...)`.
+Use `async for` with `response.aiter_lines()`. For gzip, deflate or Brotli streams, use
 `decode_content=True`. [Response streaming](./streaming.md)
 
 ## Next steps
 
 | To | Read |
 | --- | --- |
-| <a id="default-headers"></a><a id="default-query-parameters"></a><a id="headers"></a><a id="prepared-requests"></a><a id="url"></a>Set default headers and parameters, handle repeated keys or prepare a request | [Request builder](./request-builder.md) |
-| <a id="request-metadata"></a>Inspect the final URL, method or redirect history | [Redirects](./redirects.md) |
-| <a id="transport-limits-and-stats"></a><a id="runtime-workers"></a>Limit concurrency, set timeouts or inspect pool usage | [Client lifecycle](./lifecycle.md), [timeouts](./timeouts.md), [telemetry](./telemetry.md) |
-| <a id="custom-ca-certificates"></a>Trust a private CA or route requests through a proxy | [TLS trust](./tls.md), [proxies](./proxies.md) |
-| <a id="http-version-selection"></a>Check HTTP version support and resource limits | [Limitations](./limitations.md) |
-| <a id="status-codes"></a>Look up method and status constants | [HTTP methods](../foghttp/methods.py), [status codes](../foghttp/status_codes/) |
+| <a id="default-headers"></a><a id="default-query-parameters"></a><a id="headers"></a><a id="prepared-requests"></a><a id="url"></a>Set default headers and parameters, use a key more than one time or prepare a request | [Request builder](./request-builder.md) |
+| <a id="request-metadata"></a>Examine the last URL, method or redirect history | [Redirects](./redirects.md) |
+| <a id="transport-limits-and-stats"></a><a id="runtime-workers"></a>Set concurrency limits, set timeouts or examine how the client uses the pool | [Client lifecycle](./lifecycle.md), [timeouts](./timeouts.md), [telemetry](./telemetry.md) |
+| <a id="custom-ca-certificates"></a>Trust a private CA or send requests through a proxy | [TLS trust](./tls.md), [proxies](./proxies.md) |
+| <a id="http-version-selection"></a>Find the resource limits and the HTTP versions that FogHTTP can use | [Protocols and limits](./limitations.md) |
+| <a id="status-codes"></a>Find method and status constants | [HTTP methods](../foghttp/methods.py), [status codes](../foghttp/status_codes/) |
